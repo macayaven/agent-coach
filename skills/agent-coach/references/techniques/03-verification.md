@@ -1,5 +1,5 @@
 ---
-verified: 2026-12-02
+verified: 2026-12-14
 ---
 
 # 3. Give the agent a way to verify its work
@@ -11,7 +11,7 @@ verified: 2026-12-02
 - **Caveat:** agents optimize for the verifier. Audit tests they touched for weakened assertions, and keep a person judging whether a passing fix is good enough to ship.
 - **Escalation, weakest to strongest:**
   1. Ask for the check in the prompt.
-  2. A goal mode (`/goal` in Claude Code and Codex), where a checker re-evaluates the condition after every turn.
+  2. A goal mode (`/goal`), where the goal text is the definition of done. Claude Code has a separate model check it after every turn; Codex's goal modes are in long-running harnesses (14).
   3. A Stop hook that blocks finishing until the check passes.
   4. A fresh reviewer (13).
   - For UIs, use browser automation (Copilot ships the Playwright MCP server; OpenAI exposes DevTools, logs and metrics per worktree).
@@ -20,7 +20,8 @@ verified: 2026-12-02
   - Migrating our Messages API to Rust (2026-11-25): https://www.anthropic.com/research/migrating-api-to-rust
   - Effective harnesses for long-running agents (2025-11-26): https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents
   - Codex best practices: https://learn.chatgpt.com/guides/best-practices
-  - Codex long-running work & `/goal`: https://learn.chatgpt.com/docs/long-running-work
+  - Claude Code `/goal`: https://code.claude.com/docs/en/goal
+  - Codex long-running work (Persistent mode, `/goal`): https://learn.chatgpt.com/docs/long-running-work
   - Harness engineering (2026-02-11): https://openai.com/index/harness-engineering/
   - Antigravity CLI best practices: https://antigravity.google/docs/cli/best-practices
   - Cursor: best practices for coding with agents (2026-01-09): https://cursor.com/blog/agent-best-practices

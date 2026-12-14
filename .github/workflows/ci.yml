@@ -1,6 +1,6 @@
 # Runs the tests on every pull request and on main. They cover the installer,
 # the hooks, mode switching, the context-size budgets, and the script that
-# vets the monthly refresh.
+# vets the weekly refresh.
 name: CI
 
 on:
