@@ -1,6 +1,11 @@
 # Runs the tests on every pull request and on main. They cover the installer,
 # the hooks, mode switching, the context-size budgets, and the script that
 # vets the weekly refresh.
+#
+# Two legs: the runner's own python3, and the oldest Python the README
+# promises (3.8). Python changed how pathlib reports unreadable paths in 3.14,
+# so a single new interpreter can't see bugs that only older ones hit.
+# Prebuilt 3.8 exists for ubuntu-24.04 but not for ubuntu-latest (26.04).
 name: CI
 
 on:
@@ -13,12 +18,25 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    name: tests (${{ matrix.python || 'runner python3' }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: ubuntu-24.04
+            python: "3.8"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.python
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python3 --version
       - run: python3 -m unittest discover -s tests -v
       - name: Check the refresh acceptance script
         run: bash tests/test_accept_refresh.sh

@@ -20,6 +20,9 @@ coach_hook = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(coach_hook)
 
 SECRET = "sk-FAKE-do-not-print-0000"
+# chmod 0 locks nothing on Windows or for root.
+needs_permissions = unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                                    "needs POSIX permissions as non-root")
 
 
 class Fixture(unittest.TestCase):
@@ -52,6 +55,19 @@ class Fixture(unittest.TestCase):
 
     def run_audit(self):
         return audit.audit(repo=self.repo, home=self.home, overridden=True, managed=None)
+
+    def audit_with_locked(self, *folders):
+        """Run the audit with these folders unreadable, as a sandbox or chmod 0 leaves them."""
+        for folder in folders:
+            folder.chmod(0)
+        try:
+            return self.run_audit()
+        finally:
+            for folder in folders:
+                folder.chmod(0o755)
+
+    def assert_reported(self, result, shown):
+        self.assertTrue(any(u.startswith(f"{shown}: couldn't read it") for u in result["unchecked"]), result["unchecked"])
 
     def ids(self, result):
         return [f["id"] for f in result["findings"]]
@@ -89,18 +105,21 @@ class InstructionFileTests(Fixture):
         self.write(".claude/settings.local.json", json.dumps({"claudeMdExcludes": ["**/CLAUDE.local.md"]}), base=self.repo)
         self.assertEqual(self.loaded(self.run_audit()), ["~/.claude/CLAUDE.md"])
 
-    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs POSIX permissions as non-root")
+    @needs_permissions
     def test_unreadable_config_is_reported_not_hidden(self):
         self.write(".claude/CLAUDE.md", "rules\n")
         self.write(".claude/settings.json", "{}")
-        locked = self.home / ".claude"
-        locked.chmod(0)
-        try:
-            result = self.run_audit()
-        finally:
-            locked.chmod(0o755)
+        result = self.audit_with_locked(self.home / ".claude")
         self.assertEqual(self.loaded(result), [])
-        self.assertTrue(any("~/.claude/CLAUDE.md: couldn't read it" in u for u in result["unchecked"]), result["unchecked"])
+        self.assert_reported(result, "~/.claude/CLAUDE.md")
+
+    @needs_permissions
+    def test_unreadable_import_is_reported_not_hidden(self):
+        self.write("CLAUDE.md", "@~/private/rules.md\n", base=self.repo)
+        self.write("private/rules.md", "rules\n")
+        result = self.audit_with_locked(self.home / "private")
+        self.assertEqual(self.loaded(result), ["~/work/app/CLAUDE.md"])
+        self.assert_reported(result, "~/private/rules.md")
 
     def test_never_reads_above_a_fixture_home(self):
         self.write("AGENTS.md", "outside the home\n", base=self.home.parent)
@@ -265,6 +284,28 @@ class HooksPluginsMcpTests(Fixture):
         self.write(".bucket-marker", "", base=self.home / ".claude" / "plugins" / "synced")
         m2 = [x for x in self.run_audit()["measurements"] if x["id"] == "M2"][0]
         self.assertIn("SessionStart: plugin stripe@synced (1)", m2["detail"])
+
+    @needs_permissions
+    def test_unreadable_synced_plugins_are_reported_not_hidden(self):
+        bucket = self.home / ".claude" / "plugins" / "synced" / "bucket-1"
+        self.write(".claude-plugin/plugin.json", json.dumps({"name": "stripe"}), base=bucket / "stripe-dir")
+        self.assert_reported(self.audit_with_locked(bucket), "~/.claude/plugins/synced/bucket-1")
+
+    @needs_permissions
+    def test_unreadable_plugin_install_is_reported_not_hidden(self):
+        folder = self.add_plugin("demo@market", skills=["one"])
+        self.write(".claude/plugins/installed_plugins.json",
+                   json.dumps({"version": 2, "plugins": {"demo@market": [{"scope": "user", "installPath": str(folder)}]}}))
+        self.write(".claude/settings.json", json.dumps({"enabledPlugins": {"demo@market": True}}))
+        self.assert_reported(self.audit_with_locked(folder.parent), "~/plugins/demo")
+
+    @needs_permissions
+    def test_unreadable_skills_are_reported_not_hidden(self):
+        self.write(".claude/skills/mine/SKILL.md", "---\nname: mine\n---\n")
+        result = self.audit_with_locked(self.home / ".claude" / "skills")
+        m5 = [x for x in result["measurements"] if x["id"] == "M5"][0]
+        self.assertEqual(m5["value"]["skills"], 0)
+        self.assert_reported(result, "~/.claude/skills")
 
     def test_mcp_servers_by_scope(self):
         folder = self.add_plugin("demo@market", mcp={"docs": {"type": "http", "url": "https://example.invalid/mcp"}},
