@@ -193,6 +193,9 @@ def run(cmd):
 #
 # Each adapter: detect() -> bool, install() -> [notes], uninstall(), render() to
 # rewrite its own rules file after a mode change, update() after `git pull`.
+# detect() uses os.path.exists: a folder it can't look into means "not found".
+# Path.exists raises PermissionError there up to Python 3.13, which aborted
+# `coach install` and `coach doctor`.
 
 
 class Claude:
@@ -201,7 +204,7 @@ class Claude:
     name = "claude"
 
     def detect(self):
-        return shutil.which("claude") is not None or (HOME / ".claude").exists()
+        return shutil.which("claude") is not None or os.path.exists(HOME / ".claude")
 
     def install(self):
         if not shutil.which("claude"):
@@ -231,7 +234,7 @@ class Codex:
     EVENTS = (("SessionStart", "session-start"), ("UserPromptSubmit", "prompt"))
 
     def detect(self):
-        return shutil.which("codex") is not None or codex_home().exists()
+        return shutil.which("codex") is not None or os.path.exists(codex_home())
 
     def remove_old_block(self):
         # Earlier versions wrote the rules into AGENTS.md.
@@ -276,7 +279,7 @@ class Gemini:
     EVENTS = (("SessionStart", "session-start"), ("BeforeAgent", "prompt"))
 
     def detect(self):
-        return shutil.which("gemini") is not None or (HOME / ".gemini" / "settings.json").exists()
+        return shutil.which("gemini") is not None or os.path.exists(HOME / ".gemini" / "settings.json")
 
     def set_hooks(self, on: bool):
         def change(d):
@@ -318,7 +321,7 @@ class Antigravity:
     name = "antigravity"
 
     def detect(self):
-        return shutil.which("agy") is not None or (HOME / ".gemini" / "config").exists()
+        return shutil.which("agy") is not None or os.path.exists(HOME / ".gemini" / "config")
 
     def rule_file(self) -> Path:
         return HOME / ".gemini" / "config" / "rules" / "agent-coach.md"
@@ -348,7 +351,7 @@ class Cursor:
     name = "cursor"
 
     def detect(self):
-        return (HOME / ".cursor").exists() or shutil.which("cursor") is not None
+        return os.path.exists(HOME / ".cursor") or shutil.which("cursor") is not None
 
     def set_hooks(self):
         def change(d):
@@ -402,7 +405,7 @@ class VSCode:
     name = "vscode"
 
     def detect(self):
-        return (HOME / ".copilot").exists() or shutil.which("code") is not None
+        return os.path.exists(HOME / ".copilot") or shutil.which("code") is not None
 
     def general_file(self) -> Path:
         return HOME / ".copilot" / "copilot-instructions.md"
