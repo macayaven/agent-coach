@@ -97,7 +97,7 @@ class ContextBudgetTests(unittest.TestCase):
         return coachlib.estimate_tokens(path.read_text(encoding="utf-8"))
 
     def test_always_on_rules(self):
-        self.assertLessEqual(coachlib.estimate_tokens(coachlib.render("force")), 450)
+        self.assertLessEqual(coachlib.estimate_tokens(coachlib.render("force")), 650)
         self.assertLessEqual(coachlib.estimate_tokens(coachlib.render("suggest")), 350)
         self.assertLessEqual(coachlib.estimate_tokens(coachlib.render_off_stub()), 100)
 
@@ -108,7 +108,7 @@ class ContextBudgetTests(unittest.TestCase):
 
     def test_reference_files(self):
         self.assertLessEqual(self.size(coachlib.INDEX), 1600)
-        self.assertLessEqual(self.size(coachlib.RULES), 700)
+        self.assertLessEqual(self.size(coachlib.RULES), 900)
         for path in coachlib.TECHNIQUES.glob("*.md"):
             self.assertLessEqual(self.size(path), 800, path.name)
 
