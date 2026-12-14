@@ -226,6 +226,24 @@ class InstallTests(FakeHome):
         self.assertEqual((other / "SKILL.md").read_text(), "not ours")
 
 
+@unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs POSIX permissions as non-root")
+class DetectTests(FakeHome):
+    def test_a_home_it_cannot_look_into_means_not_found(self):
+        # Up to Python 3.13 Path.exists raised here, which aborted `coach install` and `coach doctor`.
+        locked = self.home / "locked"
+        locked.mkdir()
+        env = {"PATH": str(self.home / "no-bin"), "CODEX_HOME": str(locked / ".codex")}
+        with mock.patch.object(adapters, "HOME", locked), mock.patch.dict(os.environ, env):
+            locked.chmod(0)
+            try:
+                found = {name: adapter.detect() for name, adapter in adapters.ADAPTERS.items()}
+                report = "\n".join(adapters.doctor())
+            finally:
+                locked.chmod(0o755)
+        self.assertEqual(found, dict.fromkeys(adapters.ADAPTERS, False))
+        self.assertEqual(report.count(" not found "), len(adapters.ADAPTERS), report)
+
+
 @unittest.skipIf(os.name == "nt", "the launcher is a shell script")
 class LauncherTests(FakeHome):
     def run_launcher(self, *args):
