@@ -7,7 +7,7 @@ from pathlib import Path
 
 MODES = ("force", "suggest", "off")
 DEFAULT_MODE = "force"
-STALE_AFTER_DAYS = 60
+STALE_AFTER_DAYS = 45  # the weekly refresh moves the review date at least every 28 days
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL_DIR = REPO / "skills" / "agent-coach"

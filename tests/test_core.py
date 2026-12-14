@@ -81,6 +81,8 @@ class RenderTests(unittest.TestCase):
     def test_staleness(self):
         today = datetime.date(2026, 11, 22)
         self.assertFalse(coachlib.is_stale(datetime.date(2026, 11, 1), today))
+        self.assertFalse(coachlib.is_stale(datetime.date(2026, 10, 8), today))  # 45 days
+        self.assertTrue(coachlib.is_stale(datetime.date(2026, 10, 7), today))
         self.assertTrue(coachlib.is_stale(datetime.date(2026, 8, 1), today))
         self.assertTrue(coachlib.is_stale(None, today))
 
@@ -105,16 +107,62 @@ class ContextBudgetTests(unittest.TestCase):
             self.assertNotIn("\n", text)
 
     def test_reference_files(self):
-        self.assertLessEqual(self.size(coachlib.INDEX), 1300)
+        self.assertLessEqual(self.size(coachlib.INDEX), 1600)
         self.assertLessEqual(self.size(coachlib.RULES), 700)
         for path in coachlib.TECHNIQUES.glob("*.md"):
-            self.assertLessEqual(self.size(path), 600, path.name)
+            self.assertLessEqual(self.size(path), 800, path.name)
 
     def test_index_and_technique_files_match(self):
         listed = set(re.findall(r"^- `([\w-]+)`", coachlib.INDEX.read_text(encoding="utf-8"), re.MULTILINE))
         files = {p.stem for p in coachlib.TECHNIQUES.glob("*.md")}
         self.assertEqual(listed, files)
         self.assertGreaterEqual(len(files), 10)
+
+
+def _words(text):
+    return {w for w in re.findall(r"[a-z]+", text.lower()) if len(w) >= 4}
+
+
+class CatalogueConsistencyTests(unittest.TestCase):
+    """The weekly refresh rewrites the catalogue; these checks keep it one consistent whole."""
+
+    REFS = coachlib.INDEX.parent
+
+    def techniques(self):
+        return {p.stem: p.read_text(encoding="utf-8") for p in coachlib.TECHNIQUES.glob("*.md")}
+
+    def test_cross_references_point_at_existing_techniques(self):
+        numbers = {int(stem.split("-")[0]) for stem in self.techniques()}
+        for stem, text in self.techniques().items():
+            for ref in re.findall(r"\((\d{1,2})\)", text):
+                self.assertIn(int(ref), numbers, f"{stem} refers to ({ref})")
+
+    def test_techniques_are_dated_and_sourced(self):
+        reviewed = coachlib.techniques_reviewed()
+        for stem, text in self.techniques().items():
+            found = re.search(r"^verified: (\d{4}-\d{2}-\d{2})$", text, re.MULTILINE)
+            self.assertIsNotNone(found, f"{stem} has no verified: date")
+            verified = datetime.date.fromisoformat(found.group(1))
+            self.assertLessEqual(verified, reviewed, f"{stem} was verified after the index was reviewed")
+            self.assertRegex(text, r"\*\*Sources:\*\*[\s\S]*https://", stem)
+
+    def test_outdated_lines_have_a_retired_entry(self):
+        outdated = coachlib.INDEX.read_text(encoding="utf-8").split("## Outdated", 1)[1]
+        retired = (self.REFS / "retired.md").read_text(encoding="utf-8")
+        titles = [_words(t) for t in re.findall(r"^- \*\*(.+?)\*\*", retired, re.MULTILINE)]
+        lines = re.findall(r"^- (.+?) →", outdated, re.MULTILINE)
+        self.assertTrue(lines)
+        for line in lines:
+            want = _words(line)
+            best = max(len(want & title) / len(want) for title in titles)
+            self.assertGreaterEqual(best, 0.5, f"no retired.md entry matches: {line}")
+
+    def test_cited_sites_are_ones_the_refresh_can_fetch(self):
+        script = (ROOT / ".github" / "scripts" / "run-refresh-agent.sh").read_text(encoding="utf-8")
+        allowed = set(re.search(r"sources=\"([^\"]+)\"", script).group(1).split())
+        for path in self.REFS.rglob("*.md"):
+            for host in re.findall(r"https?://([^/\s)>`]+)", path.read_text(encoding="utf-8")):
+                self.assertIn(host, allowed, f"{path.name} cites {host}, which the refresh can't fetch")
 
 
 class ClaudeHookTests(IsolatedState):

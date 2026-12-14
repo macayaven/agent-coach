@@ -15,7 +15,7 @@ out="$RUNNER_TEMP/claude-execution-output.json"
 prompt="Follow skills/agent-coach/references/REFRESH.md exactly. Today's date is $(date -u +%F)."
 
 # The agent may read and edit files and fetch from the source sites. Nothing else.
-sources="code.claude.com www.anthropic.com anthropic.com learn.chatgpt.com developers.openai.com
+sources="code.claude.com platform.claude.com www.anthropic.com anthropic.com learn.chatgpt.com developers.openai.com
   openai.com antigravity.google developers.googleblog.com cursor.com docs.github.com github.blog
   raw.githubusercontent.com agents.md agentskills.io simonwillison.net"
 allowed="Read,Glob,Grep,Edit,Write"
@@ -67,7 +67,7 @@ status=0
 env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
   claude -p "$prompt" \
   --permission-mode default \
-  --max-turns 120 \
+  --max-turns 160 \
   ${REFRESH_MODEL:+--model "$REFRESH_MODEL"} \
   --allowedTools "$allowed" \
   --disallowedTools "$denied" \

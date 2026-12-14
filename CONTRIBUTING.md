@@ -21,7 +21,7 @@ Changes reach `main` through pull requests; direct pushes are blocked. Merge onl
 - Every technique needs at least one official source from an AI lab or tool maker. Practitioner posts can support a technique but not justify one alone.
 - A technique has an index line and a file with the same `<NN>-<name>`. The tests check that they match.
 - When a practice stops being recommended, move it to `references/retired.md` with the reason and a link.
-- The monthly refresh follows [`REFRESH.md`](skills/agent-coach/references/REFRESH.md). Follow it for manual updates too.
+- The weekly refresh follows [`REFRESH.md`](skills/agent-coach/references/REFRESH.md). Follow it for manual updates too.
 
 ## Keep it cheap
 

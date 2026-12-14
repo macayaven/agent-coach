@@ -99,7 +99,7 @@ The model only makes the judgments rules can't: whether an instruction file's co
 
 Why rules at all: they're free, run in under a second, can be unit-tested, and give the model evidence it can't invent. Why not rules alone: content quality and the user's history need judgment.
 
-**Staleness guard.** A test checks that every rule's technique ID still exists in `index.md` or `retired.md`. If the monthly refresh retires a technique, CI fails until a person retires or remaps its rules. The refresh agent can't edit code, so this keeps a human in the loop.
+**Staleness guard.** A test checks that every rule's technique ID still exists in `index.md` or `retired.md`. If the weekly refresh retires a technique, CI fails until a person retires or remaps its rules. The refresh agent can't edit code, so this keeps a human in the loop.
 
 ## User context from memory
 

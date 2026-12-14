@@ -12,7 +12,7 @@ It has three modes:
 
 In any mode, say `why` to get the full rationale for a technique, with its sources. In force mode, pure questions and tiny edits go straight through, and `coach skip` or `urgent` bypasses coaching for one request.
 
-The techniques come from a sourced [catalogue](skills/agent-coach/references/index.md) that is refreshed every month (see [Keeping it current](#keeping-it-current)). The coach is built to stay cheap in context (see [Context cost](#context-cost)).
+The techniques come from a sourced [catalogue](skills/agent-coach/references/index.md) that is refreshed every week (see [Keeping it current](#keeping-it-current)). The coach is built to stay cheap in context (see [Context cost](#context-cost)).
 
 ## Install
 
@@ -121,12 +121,14 @@ For a ranked report with fixes, ask your agent: type `coach audit` in a chat, or
 
 Practices change quickly, so the technique index carries a `reviewed:` date and each technique file carries a `verified:` date.
 
-- **Monthly refresh.** A GitHub Action (`.github/workflows/refresh-techniques.yml`) has an agent re-read the official sources in [`sources.md`](skills/agent-coach/references/sources.md) and update the techniques following [`REFRESH.md`](skills/agent-coach/references/REFRESH.md). A second job, which runs no agent, checks the result, runs the tests and opens a pull request. You review and merge it.
-- **Enabling it.** The refresh calls the Claude API, so it needs a sign-in and credit. See [Set up the monthly refresh](#set-up-the-monthly-refresh).
+- **Weekly refresh.** Every Monday, a GitHub Action (`.github/workflows/refresh-techniques.yml`) has an agent follow [`REFRESH.md`](skills/agent-coach/references/REFRESH.md). It re-reads the official sources in [`sources.md`](skills/agent-coach/references/sources.md), including each lab's guide to its newest models. It adds what's new, removes what's obsolete, re-verifies technique files older than 90 days, and checks the catalogue as a whole for contradictions, repairing them from sources or listing them for you.
+- **Review.** A second job, which runs no agent, checks the result and opens a pull request for you to review and merge. It refuses more than three technique removals, discards edits to `REFRESH.md`, and runs the tests, which include consistency checks: cross-references resolve, every "Outdated" line has a `retired.md` entry, and every cited site is one the refresh can fetch. A run whose only change is the review date opens a pull request at most every 28 days.
+- **Cost.** The last monthly run took 41 turns and $0.76. The whole-catalogue check makes each run longer, so the first weekly runs will show the real cost: each run's log has a line like `Agent finished: 41 turns, $0.76`.
+- **Enabling it.** The refresh calls the Claude API, so it needs a sign-in and credit. See [Set up the weekly refresh](#set-up-the-weekly-refresh).
 - **Getting the update.** Run `coach update` on each machine. It pulls the repository and refreshes every installed tool.
-- **Staleness warning.** If the techniques were last reviewed more than 60 days ago, the coach tells you once per session to update.
+- **Staleness warning.** If the techniques were last reviewed more than 45 days ago, the coach tells you once per session to update.
 
-## Set up the monthly refresh
+## Set up the weekly refresh
 
 **Sign-in without a stored key (preferred).** In the Claude Console, open Settings → Workload identity → Connect workload → GitHub Actions and create a rule for this repository:
 
@@ -161,8 +163,8 @@ The coach loads as little as it can, and only when it's needed. Figures are esti
 |---|---|---|
 | Start of each session | about 410 in `force`, 290 in `suggest` | The rules for the current mode only |
 | Each prompt (Claude Code, Codex, Gemini CLI) | under 20; 0 with `coach reminder off` | A one-line mode reminder |
-| First coached request in a session | about 1,150 | The technique index: when each technique applies, and its redo skeleton |
-| Each time you ask `why` | up to about 470 | The one technique file with the rationale and sources |
+| First coached request in a session | about 1,200 | The technique index: when each technique applies, and its redo skeleton |
+| Each time you ask `why` | up to about 730 | The one technique file with the rationale and sources |
 | Mode `off` | 0 with hooks; about 70 in tools that use an instruction file | A stub that says how to turn the coach back on |
 | `coach audit`, only when you ask | about 700 for the skill and 1,000 to 2,000 for the command's output | The `coach-audit` skill, then up to about 2,000 from memory and 3,000 from an `/insights` report |
 
@@ -172,7 +174,7 @@ The unit tests enforce these budgets, so a refresh can't quietly make the coach 
 
 ```bash
 python3 -m unittest discover -s tests        # installer, hooks, mode logic, context budgets
-bash tests/test_accept_refresh.sh            # the script that vets the monthly refresh
+bash tests/test_accept_refresh.sh            # the script that vets the weekly refresh
 bash tests/test_run_refresh_agent.sh         # how the refresh agent's sign-in is handled
 claude plugin eval . --runs 3 --ablation none   # behavior in Claude Code (makes real model calls)
 claude plugin eval . --runs 3 --ablation none --case 'audit-*' --allow-tools Bash   # the audit cases need the shell
@@ -193,7 +195,7 @@ The eval suite in `evals/` checks that force mode asks for a redo without loadin
 
 ## Security
 
-Installing Agent Coach lets this repository put instructions into your agents and run a small Python hook on your machine. `main` is therefore protected: changes arrive only through pull requests, CI runs on each one, and the monthly refresh agent is isolated from both the repository and the shell. [SECURITY.md](SECURITY.md) has the details and what to check before using a fork.
+Installing Agent Coach lets this repository put instructions into your agents and run a small Python hook on your machine. `main` is therefore protected: changes arrive only through pull requests, CI runs on each one, and the weekly refresh agent is isolated from both the repository and the shell. [SECURITY.md](SECURITY.md) has the details and what to check before using a fork.
 
 ## Limits
 
@@ -217,7 +219,7 @@ bin/coach                                  CLI: modes, install, update, pack, do
 bin/audit.py                               the audit's collector, rules and measurements
 bin/adapters.py                            per-tool installers
 .claude-plugin/                            Claude Code plugin and marketplace manifests
-.github/workflows/                         CI and the monthly refresh
+.github/workflows/                         CI and the weekly refresh
 .github/rulesets/protect-main.json         the branch protection applied to main
 evals/, tests/                             behavioral evals and tests
 ```
