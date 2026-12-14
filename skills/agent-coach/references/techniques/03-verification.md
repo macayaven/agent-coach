@@ -1,13 +1,14 @@
 ---
-verified: 2026-11-22
+verified: 2026-12-02
 ---
 
 # 3. Give the agent a way to verify its work
 
-- **What:** a pass/fail check the agent runs and reads itself. Examples: tests, build exit code, types, lint, a diff against a fixture, a screenshot compared with the mockup, driving the browser like a user.
+- **What:** a pass/fail check the agent runs and reads itself. Examples: tests, build exit code, types, lint, a diff against a fixture, a screenshot compared with the mockup, driving the browser like a user. With no spec, the old system's behavior is the oracle.
 - **Use when:** almost always. All five vendors rank this first.
 - **Overkill:** exploratory questions ("what would you improve?").
-- **Why it works:** agents stop when the work *looks* done, and a check lets them close the loop themselves. Ask for evidence (the command and its output) rather than a claim like "tests pass".
+- **Why it works:** agents stop when the work *looks* done, and a check lets them close the loop themselves. Ask for evidence (the command and its output) rather than a claim like "tests pass". Design the signal so a failure points at the cause, not just "fail".
+- **Caveat:** agents optimize for the verifier. Audit tests they touched for weakened assertions, and keep a person judging whether a passing fix is good enough to ship.
 - **Escalation, weakest to strongest:**
   1. Ask for the check in the prompt.
   2. A goal mode (`/goal` in Claude Code and Codex), where a checker re-evaluates the condition after every turn.
@@ -16,6 +17,7 @@ verified: 2026-11-22
   - For UIs, use browser automation (Copilot ships the Playwright MCP server; OpenAI exposes DevTools, logs and metrics per worktree).
 - **Sources:**
   - Claude Code best practices: https://code.claude.com/docs/en/best-practices
+  - Migrating our Messages API to Rust (2026-11-25): https://www.anthropic.com/research/migrating-api-to-rust
   - Effective harnesses for long-running agents (2025-11-26): https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents
   - Codex best practices: https://learn.chatgpt.com/guides/best-practices
   - Codex long-running work & `/goal`: https://learn.chatgpt.com/docs/long-running-work
