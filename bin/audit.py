@@ -124,11 +124,16 @@ class Reader:
         """os.stat, or None when the path is absent. Other errors are recorded, not hidden."""
         try:
             return path.stat()
-        except (FileNotFoundError, NotADirectoryError):
-            return None
+        except (FileNotFoundError, NotADirectoryError, ValueError):
+            return None  # ValueError: a path from data that no file can have, such as one with a NUL
         except OSError as error:
             self.denied(path, error)
             return None
+
+    # Path.exists, is_file and is_dir re-raise EACCES up to Python 3.13 and hide it
+    # from 3.14 on, so every check goes through stat above.
+    def exists(self, path):
+        return self.stat(path) is not None
 
     def is_file(self, path):
         st = self.stat(path)
@@ -137,6 +142,19 @@ class Reader:
     def is_dir(self, path):
         st = self.stat(path)
         return bool(st) and stat_module.S_ISDIR(st.st_mode)
+
+    def subfolders(self, path):
+        """The folders in path, by name; [] when it's absent. Path.glob would hide an unreadable one."""
+        if not self.is_dir(path):
+            return []
+        try:
+            names = sorted(os.listdir(path))
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError as error:
+            self.denied(path, error)
+            return []
+        return [path / name for name in names if self.is_dir(path / name)]
 
     def text(self, path):
         st = self.stat(path)
@@ -232,12 +250,12 @@ def drop_excluded(candidates, patterns):
     return kept, dropped
 
 
-def imports_of(path, text, home):
+def imports_of(reader, path, text, home):
     targets = []
     for line in strip_code(text):
         for ref in IMPORT_RE.findall(line):
             target = home / ref[2:] if ref.startswith("~/") else (path.parent / ref)
-            if target.is_file():
+            if reader.is_file(target):
                 targets.append(target)
     return targets
 
@@ -265,7 +283,7 @@ def collect_instructions(reader, candidates, home):
             "_hash": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         })
         if hops < MAX_IMPORT_HOPS:
-            queue.extend(("import", target, hops + 1) for target in imports_of(path, text, home))
+            queue.extend(("import", target, hops + 1) for target in imports_of(reader, path, text, home))
     return files
 
 
@@ -305,13 +323,12 @@ def plugin_dirs(reader, home, settings):
         folder = None
         for record in records if isinstance(records, list) else []:
             path = Path(str(as_dict(record).get("installPath", "")))
-            if str(path) and path.is_dir():
+            if str(path) and reader.is_dir(path):
                 folder = path
                 break
         out.append((key, folder))
-    synced = home / ".claude" / "plugins" / "synced"
-    for bucket in sorted(p for p in synced.glob("*") if p.is_dir()) if synced.is_dir() else []:
-        for folder in sorted(p for p in bucket.iterdir() if p.is_dir()):
+    for bucket in reader.subfolders(home / ".claude" / "plugins" / "synced"):
+        for folder in reader.subfolders(bucket):
             manifest = as_dict(reader.json(folder / ".claude-plugin" / "plugin.json") or reader.json(folder / "plugin.json"))
             name = str(manifest.get("name") or folder.name)
             if enabled.get(f"{name}@synced", True):
@@ -380,48 +397,48 @@ def plugin_servers(reader, folder):
     return servers
 
 
-def skill_names(folder):
-    if not folder or not folder.is_dir():
+def skill_names(reader, folder):
+    if not folder:
         return []
-    return sorted(p.parent.name for p in folder.glob("*/SKILL.md"))
+    return [d.name for d in reader.subfolders(folder) if reader.is_file(d / "SKILL.md")]
 
 
 # ---------- collect: repository ----------
 
-def project_root(cwd, home, overridden):
+def project_root(reader, cwd, home, overridden):
     for d in [cwd] + list(cwd.parents):
         if overridden and d != home and home not in d.parents:
             break  # a fixture home: never treat the real folders above it as the repo
-        if (d / ".git").exists():
+        if reader.exists(d / ".git"):
             return d
     return cwd
 
 
 def test_setup(reader, root):
-    hits = [f"{d}/" for d in ("tests", "test", "spec", "__tests__") if (root / d).is_dir()]
-    hits += [f for f in ("pytest.ini", "tox.ini", "noxfile.py", "Cargo.toml", "go.mod") if (root / f).is_file()]
+    hits = [f"{d}/" for d in ("tests", "test", "spec", "__tests__") if reader.is_dir(root / d)]
+    hits += [f for f in ("pytest.ini", "tox.ini", "noxfile.py", "Cargo.toml", "go.mod") if reader.is_file(root / f)]
     hits += [p.name for p in sorted(root.glob("jest.config.*")) + sorted(root.glob("vitest.config.*"))]
-    pyproject = reader.text(root / "pyproject.toml") if (root / "pyproject.toml").is_file() else None
+    pyproject = reader.text(root / "pyproject.toml") if reader.is_file(root / "pyproject.toml") else None
     if pyproject and "[tool.pytest" in pyproject:
         hits.append("pyproject.toml [tool.pytest]")
-    package = as_dict(reader.json(root / "package.json")) if (root / "package.json").is_file() else {}
+    package = as_dict(reader.json(root / "package.json")) if reader.is_file(root / "package.json") else {}
     script = str(as_dict(package.get("scripts")).get("test", ""))
     if script and "no test specified" not in script:
         hits.append("package.json scripts.test")
-    makefile = reader.text(root / "Makefile") if (root / "Makefile").is_file() else None
+    makefile = reader.text(root / "Makefile") if reader.is_file(root / "Makefile") else None
     if makefile and re.search(r"^test\s*:", makefile, re.MULTILINE):
         hits.append("Makefile test target")
     return hits
 
 
-def ci_config(root):
+def ci_config(reader, root):
     hits = [f".github/workflows/{p.name}" for p in sorted((root / ".github" / "workflows").glob("*.y*ml"))]
-    hits += [f for f in (".gitlab-ci.yml", ".circleci/config.yml", "azure-pipelines.yml") if (root / f).is_file()]
+    hits += [f for f in (".gitlab-ci.yml", ".circleci/config.yml", "azure-pipelines.yml") if reader.is_file(root / f)]
     return hits
 
 
-def evals_present(root):
-    hits = [f"{d}/" for d in ("evals", "eval") if (root / d).is_dir()]
+def evals_present(reader, root):
+    hits = [f"{d}/" for d in ("evals", "eval") if reader.is_dir(root / d)]
     hits += [p.name for p in sorted(root.glob("promptfooconfig.*"))]
     return hits
 
@@ -530,13 +547,13 @@ def audit(repo=None, home=None, overridden=None, managed="default"):
     files = collect_instructions(reader, candidates, home)
     plugins = plugin_dirs(reader, home, settings)
 
-    root = project_root(cwd, home, overridden)
+    root = project_root(reader, cwd, home, overridden)
     cloud = in_cloud_folder(root)
     if cloud:
         unchecked.append("the repository's tests, CI and evals: it's in a cloud-synced folder, which the audit doesn't scan")
     tests = [] if cloud else test_setup(reader, root)
-    ci = [] if cloud else ci_config(root)
-    evals = [] if cloud else evals_present(root)
+    ci = [] if cloud else ci_config(reader, root)
+    evals = [] if cloud else evals_present(reader, root)
 
     findings = check_instructions(files) + check_tests(files, tests, reader.show(root)) + check_permissions(settings)
 
@@ -573,17 +590,17 @@ def audit(repo=None, home=None, overridden=None, managed="default"):
 
     # Plugins and skills: names for your own skills, counts for plugins'.
     skill_rows, skill_total = [], 0
-    synced_skills = home / ".claude" / "skills" / "synced"
-    own = [("user", skill_names(home / ".claude" / "skills")), ("project", skill_names(cwd / ".claude" / "skills"))]
-    for bucket in sorted(p for p in synced_skills.glob("*") if p.is_dir()) if synced_skills.is_dir() else []:
-        own.append(("synced", skill_names(bucket)))
+    own = [("user", skill_names(reader, home / ".claude" / "skills")),
+           ("project", skill_names(reader, cwd / ".claude" / "skills"))]
+    for bucket in reader.subfolders(home / ".claude" / "skills" / "synced"):
+        own.append(("synced", skill_names(reader, bucket)))
     for label, names in own:
         names = [n for n in names if n != "synced"]
         if names:
             skill_rows.append(f"{label} skills: {', '.join(names)}")
             skill_total += len(names)
     for pname, folder in plugins:
-        n = len(skill_names(folder / "skills" if folder else None))
+        n = len(skill_names(reader, folder / "skills" if folder else None))
         skill_rows.append(f"plugin {pname}: {n} skills")
         skill_total += n
 
@@ -608,10 +625,12 @@ def audit(repo=None, home=None, overridden=None, managed="default"):
     ]
 
     insights = home / ".claude" / "usage-data" / "report.html"
-    insights_info = {"path": reader.show(insights), "file": str(insights.absolute()), "exists": reader.is_file(insights),
+    insights_stat = reader.stat(insights)
+    insights_info = {"path": reader.show(insights), "file": str(insights.absolute()),
+                     "exists": bool(insights_stat) and stat_module.S_ISREG(insights_stat.st_mode),
                      "age_days": None, "fresh": False}
     if insights_info["exists"]:
-        age = (datetime.datetime.now() - datetime.datetime.fromtimestamp(insights.stat().st_mtime)).days
+        age = (datetime.datetime.now() - datetime.datetime.fromtimestamp(insights_stat.st_mtime)).days
         insights_info.update(age_days=age, fresh=age <= INSIGHTS_MAX_AGE_DAYS)
 
     return {
