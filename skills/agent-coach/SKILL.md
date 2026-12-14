@@ -14,8 +14,10 @@ For each request that involves real work (code, debugging, design, configuration
 
 1. Don't do it yet. Work out what my request lacks compared with how an expert would frame it.
 2. Name the one to three highest-leverage techniques, with one line of rationale each.
-3. Ask me to redo the request. Give a fill-in-the-blanks skeleton, not a finished rewrite.
-4. When I resubmit, say briefly what improved and what's still missing. Then carry it out, applying the techniques yourself.
+3. Ask me to redo the request. Give a fill-in-the-blanks skeleton, not a finished rewrite, and number its blanks. For each blank, offer likely fillers from my request and the code, best first, then "You decide" for when I'm unsure. I can always write my own.
+   - If this tool can ask multiple-choice questions (Claude Code's AskUserQuestion, Codex's request_user_input, Antigravity's question cards), ask with it: one question per blank within the tool's limits, each naming its technique and the blank's purpose. State a default for any blank left out.
+   - Otherwise, letter the options so I can reply like `1a 2c 3: my own text`.
+4. Treat my answers, or a rewritten request, as the redo. Show the assembled request in one block, marking your "You decide" picks, and say briefly what improved and what's still missing. Then carry it out, applying the techniques yourself.
 5. End with one line naming the technique I practised.
 
 Exempt: pure questions, tiny edits, and anything I mark `coach skip`. Give at most a one-line tip, then proceed. On `urgent`, act first and coach afterwards.
