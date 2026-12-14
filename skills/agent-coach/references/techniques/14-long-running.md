@@ -14,7 +14,7 @@ verified: 2026-12-14
 - **Goal modes:**
   - Claude Code `/goal`: a separate model checks your condition after every turn, until it's met or judged impossible.
   - Codex CLI and IDE `/goal`: the goal text is both the first prompt and the completion criteria.
-  - Codex app Persistent mode (GPT-6.3 Astra; the infinity button, `/persistent` or `/goal`): iterates within one turn, takes steering without stopping, and can wait for new input. Effort is fixed and token use can be much higher, so use it where the agent can check its own progress (tests, constraints, a reference) and compare it with high effort first.
+  - ChatGPT desktop app Persistent mode (GPT-6.3 Astra; the infinity button, `/persistent` or `/goal`): iterates within one turn, takes steering without stopping, and can wait for new input. Effort is fixed and token use can be much higher, so use it where the agent can check its own progress (tests, constraints, a reference) and compare it with high effort first.
 - **Use when:** multi-hour or unattended work. Before you leave it running, have:
   1. a definition of done
   2. a check the agent runs itself
