@@ -6,7 +6,7 @@ verified: 2026-12-14
 
 - **What:** watch the first minute and stop drift early.
   - Claude Code: `Esc` stops and keeps the work; `/rewind` restores code and/or conversation (but not files that Bash commands changed).
-  - Codex: Enter steers the current turn, Tab queues a message, `/fork` branches. In the app's Persistent mode, it takes the steer and returns to the unfinished work in the same turn.
+  - Codex: Enter steers the current turn, Tab queues a message, `/fork` branches. In the ChatGPT desktop app's Persistent mode, it takes the steer and returns to the unfinished work in the same turn.
   - Antigravity: `Esc`, `/rewind`, `/fork`.
   - Cursor: revert, refine the plan, rerun.
   - If you revert the agent's edit yourself, tell it.

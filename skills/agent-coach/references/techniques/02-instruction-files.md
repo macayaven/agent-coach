@@ -10,7 +10,7 @@ verified: 2026-12-14
   - decisions made outside the repo
   - anything you've had to correct twice
 - **Use when:** setting up a repo for agents, or after the agent makes the same mistake twice. Ask it for a retrospective and add the lesson.
-- **Overkill:** prose about architecture, style guides (use a linter), rare edge cases. Keep the file short: Claude recommends under 200 lines. OpenAI's harness team uses about 100 lines as a table of contents pointing into docs/. *Labs disagree on layout:* Codex lists important directories as useful content, while Anthropic says to leave layout out. The middle ground is a short map with pointers. After a model upgrade, remove broad formatting, style and design rules one at a time, keep the conventions the project relies on, and compare each change on the same tasks (17).
+- **Overkill:** prose about architecture, style guides (use a linter), rare edge cases. Keep the file short: Claude recommends under 200 lines. OpenAI's harness team uses about 100 lines as a table of contents pointing into docs/. *Labs disagree on layout:* Codex lists important directories as useful content, while Anthropic says to leave layout out. The middle ground is a short map with pointers. After a model upgrade, remove broad formatting, style and design rules one at a time, keep the conventions the project relies on, and compare each change on the same tasks (17). In Claude Code, `/doctor prompt-audit` flags lines written for older models or that contradict each other.
 - **Why it works:** the file is loaded into every session, so each line costs attention. "Too much guidance becomes non-guidance," and a long file goes stale.
 - **Sources:**
   - Claude Code best practices: https://code.claude.com/docs/en/best-practices

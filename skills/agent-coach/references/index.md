@@ -30,7 +30,7 @@ Reasons and sources are in `retired.md`.
 
 - ALL-CAPS "IMPORTANT/ALWAYS/NEVER" in instructions → a hook, a deny rule or a shorter file
 - "think hard", "be thorough" → the tool's reasoning-effort setting
-- "keep going, don't be lazy" → a goal mode (`/goal`, or Persistent mode in the Codex app) or a Stop hook with a check
+- "keep going, don't be lazy" → a goal mode (`/goal`, or Persistent mode in the ChatGPT desktop app) or a Stop hook with a check
 - Subagents to save context or get a better answer → use them for parallel work, noisy output and review
 - Step-by-step "how to" rules for frontier models → say what it's for
 - Per-action approval prompts as the main safety layer → sandbox and deny rules

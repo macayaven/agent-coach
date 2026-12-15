@@ -1,5 +1,5 @@
 ---
-verified: 2026-11-22
+verified: 2026-12-14
 ---
 
 # 11. Skills, commands and hooks: advisory vs deterministic
@@ -18,3 +18,5 @@ verified: 2026-11-22
 - **Sources:**
   - Claude Code best practices: https://code.claude.com/docs/en/best-practices
   - Codex best practices: https://learn.chatgpt.com/guides/best-practices
+  - Codex custom prompts (deprecated): https://learn.chatgpt.com/docs/custom-prompts
+  - Agent Skills format: https://agentskills.io/
