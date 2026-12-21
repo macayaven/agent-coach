@@ -1,5 +1,5 @@
 ---
-reviewed: 2026-12-14
+reviewed: 2026-12-21
 ---
 
 # Technique index
@@ -29,7 +29,7 @@ Match my request to the entries whose "When" fits, pick the one to three with th
 Reasons and sources are in `retired.md`.
 
 - ALL-CAPS "IMPORTANT/ALWAYS/NEVER" in instructions → a hook, a deny rule or a shorter file
-- "think hard", "be thorough" → the tool's reasoning-effort setting
+- "think hard", "be thorough", "answer without deliberating" → the tool's reasoning-effort setting
 - "keep going, don't be lazy" → a goal mode (`/goal`, or Persistent mode in the Codex app) or a Stop hook with a check
 - Subagents to save context or get a better answer → use them for parallel work, noisy output and review
 - Step-by-step "how to" rules for frontier models → say what it's for

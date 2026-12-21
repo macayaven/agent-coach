@@ -1,12 +1,12 @@
 ---
-verified: 2026-11-22
+verified: 2026-12-21
 ---
 
 # 10. Parallel agents: worktrees, background and cloud agents
 
 - **What:** one checkout per agent.
-  - Local: `claude -w`, Codex worktrees, Cursor's automatic worktrees, Antigravity subagents with a `branch` workspace.
-  - Cloud: Claude cloud sessions, Codex Cloud, Cursor cloud agents, the Copilot cloud agent, Antigravity remote agents.
+  - Local: `claude -w`, Codex worktrees, Grok Build's (formerly Cursor) automatic worktrees, Antigravity subagents with a `branch` workspace.
+  - Cloud: Claude cloud sessions, Codex Cloud, Grok Build cloud agents, the Copilot cloud agent, Antigravity remote agents.
 - **Use when:**
   - independent tasks
   - best-of-N (the same prompt across several models, then pick the best result)
@@ -23,5 +23,6 @@ verified: 2026-11-22
   - Codex best practices: https://learn.chatgpt.com/guides/best-practices
   - Codex long-running work & `/goal`: https://learn.chatgpt.com/docs/long-running-work
   - Cursor: best practices for coding with agents (2026-01-09): https://cursor.com/blog/agent-best-practices
+  - Grok Build (formerly Cursor) changelog: https://cursor.com/changelog
   - Antigravity artifact review & subagents: https://antigravity.google/docs/artifact-review, https://antigravity.google/docs/subagents
   - GitHub Copilot cloud agent best practices: https://docs.github.com/en/copilot/tutorials/cloud-agent/get-the-best-results

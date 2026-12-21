@@ -1,5 +1,5 @@
 ---
-verified: 2026-12-14
+verified: 2026-12-21
 ---
 
 # 3. Give the agent a way to verify its work
@@ -11,10 +11,10 @@ verified: 2026-12-14
 - **Caveat:** agents optimize for the verifier. Audit tests they touched for weakened assertions, and keep a person judging whether a passing fix is good enough to ship.
 - **Escalation, weakest to strongest:**
   1. Ask for the check in the prompt.
-  2. A goal mode (`/goal`), where the goal text is the definition of done. Claude Code has a separate model check it after every turn; Codex's goal modes are in long-running harnesses (14).
+  2. A goal mode (`/goal`), where the goal text is the definition of done. Claude Code has a separate model check it after every turn; Antigravity blocks the stop until the agent maps each deliverable to evidence; Codex's goal modes are in long-running harnesses (14).
   3. A Stop hook that blocks finishing until the check passes.
   4. A fresh reviewer (13).
-  - For UIs, use browser automation (Copilot ships the Playwright MCP server; OpenAI exposes DevTools, logs and metrics per worktree).
+  - For UIs, use browser automation (Copilot enables the Playwright MCP server by default; OpenAI exposes DevTools, logs and metrics per worktree). In Claude Code, `/verify` builds and runs the app and looks at the result.
 - **Sources:**
   - Claude Code best practices: https://code.claude.com/docs/en/best-practices
   - Migrating our Messages API to Rust (2026-11-25): https://www.anthropic.com/research/migrating-api-to-rust
@@ -26,3 +26,4 @@ verified: 2026-12-14
   - Antigravity CLI best practices: https://antigravity.google/docs/cli/best-practices
   - Cursor: best practices for coding with agents (2026-01-09): https://cursor.com/blog/agent-best-practices
   - GitHub Copilot cloud agent best practices: https://docs.github.com/en/copilot/tutorials/cloud-agent/get-the-best-results
+  - Antigravity `/goal`: https://antigravity.google/docs/commands/goal

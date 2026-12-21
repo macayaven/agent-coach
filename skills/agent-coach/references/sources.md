@@ -8,7 +8,7 @@ Each lab's guide to its newest models. When a new model or mode changes how to p
 
 - https://developers.openai.com/api/docs/guides/latest-model.md (always the newest GPT model; read "What's new" and "Prompting best practices")
 - https://learn.chatgpt.com/docs/whats-new.md (Codex launches: new models and modes)
-- https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices.md (current Claude models)
+- https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices.md (current Claude models; follow its link to the newest model's guide)
 
 ## Anthropic
 - https://code.claude.com/docs/en/best-practices.md (check its "What you can stop doing" table)
@@ -26,10 +26,12 @@ Each lab's guide to its newest models. When a new model or mode changes how to p
 
 ## Google
 - https://antigravity.google/docs/cli/best-practices
+- https://antigravity.google/docs/commands/goal
 - https://antigravity.google/llms.txt
 - https://developers.googleblog.com (search for "Antigravity", "agentic coding")
 
-## Cursor
+## Grok Build (formerly Cursor)
+- https://cursor.com/changelog (product and feature names)
 - https://cursor.com/blog
 - https://cursor.com/blog/agent-best-practices
 
