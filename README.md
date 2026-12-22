@@ -122,8 +122,8 @@ For a ranked report with fixes, ask your agent: type `coach audit` in a chat, or
 Practices change quickly, so the technique index carries a `reviewed:` date and each technique file carries a `verified:` date.
 
 - **Weekly refresh.** Every Monday, a GitHub Action (`.github/workflows/refresh-techniques.yml`) has an agent follow [`REFRESH.md`](skills/agent-coach/references/REFRESH.md). It re-reads the official sources in [`sources.md`](skills/agent-coach/references/sources.md), including each lab's guide to its newest models. It adds what's new, removes what's obsolete, re-verifies technique files older than 90 days, and checks the catalogue as a whole for contradictions, repairing them from sources or listing them for you.
-- **Review.** A second job, which runs no agent, checks the result and opens a pull request for you to review and merge. It refuses more than three technique removals, discards edits to `REFRESH.md`, and runs the tests, which include consistency checks: cross-references resolve, every "Outdated" line has a `retired.md` entry, and every cited site is one the refresh can fetch. A run whose only change is the review date opens a pull request at most every 28 days.
-- **Cost.** The last monthly run took 41 turns and $0.76. The whole-catalogue check makes each run longer, so the first weekly runs will show the real cost: each run's log has a line like `Agent finished: 41 turns, $0.76`.
+- **Review.** A second job, which runs no agent, checks the result and opens a pull request for you to review and merge. It refuses more than three technique removals, discards edits to `REFRESH.md`, and runs the tests, which include consistency checks: cross-references resolve, every "Outdated" line has a `retired.md` entry, and every cited site is one the refresh can fetch. A run whose only change is the review date opens a pull request at most every 28 days. If you haven't merged the last one, the next run builds on it, including fixes you pushed to it. [CONTRIBUTING.md](CONTRIBUTING.md#review-a-refresh-pull-request) has the review steps.
+- **Cost.** It varies with how much changed. The first two weekly runs took 74 turns and $1.18, then 124 turns and $3.04 (December 2026). A run stops at 160 turns. Each run's log has a line like `Agent finished: 74 turns, $1.18`.
 - **Enabling it.** The refresh calls the Claude API, so it needs a sign-in and credit. See [Set up the weekly refresh](#set-up-the-weekly-refresh).
 - **Getting the update.** Run `coach update` on each machine. It pulls the repository and refreshes every installed tool.
 - **Staleness warning.** If the techniques were last reviewed more than 45 days ago, the coach tells you once per session to update.
@@ -175,12 +175,13 @@ The unit tests enforce these budgets, so a refresh can't quietly make the coach 
 ```bash
 python3 -m unittest discover -s tests        # installer, hooks, mode logic, context budgets
 bash tests/test_accept_refresh.sh            # the script that vets the weekly refresh
+bash tests/test_carry_over_refresh.sh        # how a refresh builds on an unmerged one
 bash tests/test_run_refresh_agent.sh         # how the refresh agent's sign-in is handled
 claude plugin eval . --runs 3 --ablation none   # behavior in Claude Code (makes real model calls)
 claude plugin eval . --runs 3 --ablation none --case 'audit-*' --allow-tools Bash   # the audit cases need the shell
 ```
 
-CI runs the first three on every pull request.
+CI runs the first four on every pull request.
 
 The eval suite in `evals/` checks that force mode asks for a redo, with options for each blank, without loading technique files, suggest mode does the task and adds a note, plain questions are answered directly, and off stays quiet. The `audit-*` cases replay a recorded audit of a fake home in `tests/fixtures/` and check that the report ranks at most three gaps with evidence, works without a memory tool, and ignores an instruction planted in the `/insights` report. They replay instead of collecting because the eval sandbox can't read `.claude/` folders; the unit tests cover the collector.
 

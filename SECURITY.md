@@ -24,6 +24,7 @@ The refresh agent reads web pages, and a page could try to manipulate it. The wo
 
 - The agent's job can call the Claude API, but it can't write to the repository, can't run shell commands, and can fetch only from the listed source domains. The agent is started without the means to request sign-in tokens and can't read the folder where the current one is kept.
 - A separate job opens the pull request. It runs no agent and has no access to the Claude API. It accepts only small Markdown files under `skills/agent-coach/references/`, refuses more than three technique removals in one run, keeps the repository's `REFRESH.md` whatever the agent wrote, and runs the tests first.
+- If the last pull request is still open, the next run starts from its changes, which nobody has reviewed yet. They passed the checks above, and the run that reads them has the same limits. Pull requests from forks are ignored, and `REFRESH.md` always comes from `main`.
 - A person reviews and merges the pull request. Read the changes to `index.md` closely, because agents treat that file as instructions.
 
 The workflow signs in to the Claude API without a stored key where that is set up: the API checks that the request comes from this repository's `main` branch and issues a credential that lasts minutes. If you use an `ANTHROPIC_API_KEY` secret instead, one risk remains: a manipulated agent could try to leak the key to one of the allowed domains. Use a dedicated key with a low spend limit, so a leak is cheap and easy to revoke.

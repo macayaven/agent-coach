@@ -1,7 +1,8 @@
 # Weekly: an agent re-reads the sources in skills/agent-coach/references/sources.md,
 # updates the techniques, removes what is obsolete and checks that the catalogue is
 # consistent as a whole, and a pull request is opened for a human to review. A run
-# whose only change is the review date opens one at most every 28 days.
+# whose only change is the review date opens one at most every 28 days. If the last
+# pull request is still open, the run starts from its changes and updates it.
 # Nothing reaches users until that pull request is merged.
 #
 # The agent reads web pages, which could try to manipulate it, so the work is
@@ -43,6 +44,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      pull-requests: read # lets one step find the last refresh's pull request
       id-token: write # lets the job prove to the Claude API which workflow is calling
     env:
       CLAUDE_CODE_VERSION: "2.1.330"
@@ -50,6 +52,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the next step merges, which needs the history
+
+      - name: Start from the last refresh's pull request, if it's still open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/carry-over-refresh.sh technique-refresh skills/agent-coach/references
 
       - name: Install Claude Code
         run: |
