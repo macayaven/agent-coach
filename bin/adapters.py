@@ -70,14 +70,14 @@ def write_launcher():
     path.chmod(0o755)
 
 
-# `"<...>/bin/coach-hook" codex prompt`, or `"<python>" "<...>/hooks/coach_hook.py" codex prompt`
-OUR_COMMAND = re.compile(r'[/\\](?:coach-hook|coach_hook\.py)"? (?:claude|codex|gemini|cursor) (?:session-start|prompt)$')
+# The whole of `"<...>/bin/coach-hook" codex prompt`, or `"<python>" "<...>/hooks/coach_hook.py" codex prompt`
+OUR_COMMAND = re.compile(r'(?:"[^"]*" )?"[^"]*[/\\](?:coach-hook|coach_hook\.py)" (?:codex|gemini|cursor) (?:session-start|prompt)')
 
 
 def is_ours(handler) -> bool:
     """Whether a hook handler is one the coach wrote."""
     command = handler.get("command") if isinstance(handler, dict) else None
-    return isinstance(command, str) and bool(OUR_COMMAND.search(command))
+    return isinstance(command, str) and bool(OUR_COMMAND.fullmatch(command))
 
 
 def is_our_link(link: Path, *tail) -> bool:
@@ -85,7 +85,10 @@ def is_our_link(link: Path, *tail) -> bool:
     target = Path(os.path.join(link.parent, os.readlink(link)))
     if target.parts[-len(tail):] != tail:
         return False
-    return not os.path.exists(target) or os.path.exists(target.parents[len(tail) - 1] / "hooks" / "coach_hook.py")
+    checkout = target.parents[len(tail) - 1]
+    if os.path.exists(target):
+        return os.path.exists(checkout / "hooks" / "coach_hook.py")
+    return checkout.name == "agent-coach" or str(checkout) == load_installed().get("repo")
 
 
 class ByHand(Exception):
@@ -101,7 +104,10 @@ def backup_path(path: Path) -> Path:
 
 def read_text(path: Path) -> str:
     """A file's text with its line endings as they are, so it can be put back exactly."""
-    return path.read_bytes().decode("utf-8")
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError(f"{path} isn't UTF-8 text, so the coach can't edit it safely")
 
 
 def write_text(path: Path, new: str, keep_backup: bool = True):
@@ -122,7 +128,7 @@ def only_ours(text: str) -> bool:
         return text.count(BEGIN) == text.count(END) == 1 and not without_block(text)
     try:
         data = json.loads(text)
-        return strip_hooks(data) != data and not without_shell(strip_hooks(data))
+        return not same(strip_hooks(data), data) and not without_shell(strip_hooks(data))
     except (ValueError, AttributeError, TypeError):
         return False
 
@@ -195,18 +201,26 @@ def edit_json(path: Path, change):
     write_text(path, json.dumps(data, indent=2) + "\n")
 
 
+def same(a, b) -> bool:
+    """Whether two JSON values are equal. Python's == takes 1 and true for the same."""
+    return json.dumps(a) == json.dumps(b)
+
+
 def strip_hooks(data: dict) -> dict:
     """A copy of a settings file's data without our hooks."""
     data = json.loads(json.dumps(data))
     hooks = data.get("hooks", {})
-    for event in list(hooks):
+    for event in [name for name, entries in hooks.items() if isinstance(entries, list)]:
         set_hook(hooks, event, None)
     return data
 
 
 def without_shell(data: dict) -> dict:
     """The data without the empty structure we add around our hooks."""
-    return {k: v for k, v in data.items() if (k, v) not in (("hooks", {}), ("version", 1))}
+    data = dict(data)
+    if isinstance(data.get("hooks"), dict):
+        data["hooks"] = {event: entries for event, entries in data["hooks"].items() if entries != []}
+    return {k: v for k, v in data.items() if not same([k, v], ["hooks", {}]) and not same([k, v], ["version", 1])}
 
 
 def remove_hooks(path: Path, events):
@@ -232,9 +246,9 @@ def remove_hooks(path: Path, events):
         stripped = strip_hooks(data)
     except (ValueError, AttributeError, TypeError):
         return  # the backup isn't something we can compare, so keep both
-    if without_shell(stripped) != left:
+    if not same(without_shell(stripped), left):
         return  # you changed the file since, so keep both
-    if stripped == data:  # a true original, from before our hooks
+    if same(stripped, data):  # a true original, from before our hooks
         write_text(path, original, keep_backup=False)
     bak.unlink()
 
@@ -261,7 +275,7 @@ def set_hook(hooks: dict, event: str, ours):
             for handler in group:
                 if not is_ours(handler):
                     kept.append(handler)
-                elif new is not None:
+                elif new is not None and "hooks" in new:
                     kept += new["hooks"]
                     new = None
             entries += [dict(entry, hooks=kept)] if kept else []
@@ -271,8 +285,13 @@ def set_hook(hooks: dict, event: str, ours):
         entries.append(new)
     if entries:
         hooks[event] = entries
-    else:
-        hooks.pop(event, None)
+    elif hooks.get(event):  # an empty list that was already there stays
+        del hooks[event]
+
+
+def shared_skills() -> Path:
+    """The skills folder that Codex, Gemini and Cursor all read."""
+    return HOME / ".agents" / "skills"
 
 
 def is_our_skill(dst: Path) -> bool:
@@ -300,6 +319,8 @@ def install_skills(dest: Path):
 
 
 def remove_skills(dest: Path):
+    if dest != shared_skills() and os.path.realpath(dest) == os.path.realpath(shared_skills()):
+        return  # a link to the shared folder; uninstall() clears that once no tool needs it
     for name in SKILL_NAMES:
         dst = dest / name
         if not is_our_skill(dst):
@@ -331,7 +352,7 @@ def rules_problems(path: Path):
     try:
         text = read_text(path)
     except (OSError, ValueError) as e:
-        return [f"can't read the rules in {path} ({e.__class__.__name__})"]
+        return [f"can't read the rules: {e}"]
     # Old techniques add a line to the rules. `coach status` reports that, so it's no fault here.
     current = any(instructions(day).rstrip() in text for day in (None, coachlib.techniques_reviewed()))
     return [] if current else [f"the rules in {path} are out of date"]
@@ -449,7 +470,7 @@ class Codex:
 
     def install(self):
         self.remove_old_block()
-        install_skills(HOME / ".agents" / "skills")  # first: it can refuse, and then no hook should be live
+        install_skills(shared_skills())  # first: it can refuse, and then no hook should be live
         changed = self.set_hooks()
         return ["In Codex, run /hooks and trust the agent-coach hooks (Codex asks again whenever they change)."] if changed else []
 
@@ -468,7 +489,7 @@ class Codex:
 
     def problems(self):
         wanted = [(event, hook_command("codex", arg)) for event, arg in self.EVENTS if wants_hook(arg)]
-        return hook_problems(self.hooks_file(), wanted) + skill_problems(HOME / ".agents" / "skills")
+        return hook_problems(self.hooks_file(), wanted) + skill_problems(shared_skills())
 
     def to_do(self):
         """Hooks Codex has no trust entry for: it skips those. Codex records trust in config.toml
@@ -508,7 +529,7 @@ class Gemini:
 
     def install(self):
         remove_block(HOME / ".gemini" / "GEMINI.md")  # earlier versions wrote the rules here
-        install_skills(HOME / ".agents" / "skills")
+        install_skills(shared_skills())
         self.set_hooks()
         if self.command_file().exists() and not self.owns_command():
             return [f"{self.command_file()} is your own command, so /coach wasn't added. Type `coach <mode>` instead."]
@@ -519,7 +540,7 @@ class Gemini:
         return HOME / ".gemini" / "commands" / "coach.toml"
 
     def owns_command(self) -> bool:
-        return self.command_file().exists() and b"agent-coach" in self.command_file().read_bytes()
+        return self.command_file().exists() and self.command_file().read_bytes().startswith(b'description = "agent-coach: ')
 
     def uninstall(self):
         remove_block(HOME / ".gemini" / "GEMINI.md")
@@ -538,7 +559,7 @@ class Gemini:
 
     def problems(self):
         wanted = [(event, hook_command("gemini", arg)) for event, arg in self.EVENTS if wants_hook(arg)]
-        return hook_problems(self.hooks_file(), wanted) + skill_problems(HOME / ".agents" / "skills")
+        return hook_problems(self.hooks_file(), wanted) + skill_problems(shared_skills())
 
 
 class Antigravity:
@@ -554,8 +575,8 @@ class Antigravity:
 
     def install(self):
         remove_block(HOME / ".gemini" / "GEMINI.md")  # earlier versions wrote the rules here
+        install_skills(HOME / ".gemini" / "config" / "skills")  # first: it can refuse, and then no rules should be live
         self.render()
-        install_skills(HOME / ".gemini" / "config" / "skills")
         return ["Antigravity reads the mode when a session starts. To switch mid-session, say `coach <mode>` in chat."]
 
     def uninstall(self):
@@ -599,7 +620,7 @@ class Cursor:
         self.set_hooks()
 
     def install(self):
-        install_skills(HOME / ".agents" / "skills")
+        install_skills(shared_skills())
         self.set_hooks()
         return ["If coaching doesn't show up in Cursor, paste `coach render` into Customize > Rules > User Rules."]
 
@@ -614,7 +635,7 @@ class Cursor:
 
     def problems(self):
         wanted = [(event, hook_command("cursor", arg)) for event, arg in self.EVENTS if wants_hook(arg)]
-        return hook_problems(self.hooks_file(), wanted) + skill_problems(HOME / ".agents" / "skills")
+        return hook_problems(self.hooks_file(), wanted) + skill_problems(shared_skills())
 
 
 class VSCode:
@@ -632,8 +653,8 @@ class VSCode:
         return HOME / ".copilot" / "instructions" / "agent-coach.instructions.md"
 
     def install(self):
+        install_skills(HOME / ".copilot" / "skills")  # first: it can refuse, and then no rules should be live
         self.render()
-        install_skills(HOME / ".copilot" / "skills")
         return []
 
     def uninstall(self):
@@ -700,8 +721,10 @@ def each(names, step):
             yield name, "✓", [f"✓ {name}"] + [f"    {n}" for n in notes]
         except ByHand as e:
             yield name, "!", [f"! {name}: {e}"]
-        except (RuntimeError, OSError, ValueError) as e:  # ValueError: a file that isn't UTF-8
+        except (RuntimeError, OSError, ValueError) as e:
             yield name, "✗", [f"✗ {name}: {e}"]
+        except Exception as e:  # a bug in the coach: still finish the other tools and record what's installed
+            yield name, "✗", [f"✗ {name}: unexpected {e.__class__.__name__}: {e}"]
 
 
 def failed(lines) -> bool:
@@ -719,8 +742,8 @@ def install(names=None):
         if mark != "✗":
             done.add(name)
         lines += report
-    save_installed(done)
     lines.append(link_cli())
+    save_installed(done)  # last: until then it says where the checkout used to be
     lines.append(coachlib.status_line())
     return lines
 
@@ -734,14 +757,14 @@ def uninstall(names=None):
             done.discard(name)
             report = [f"✓ removed {name}"]
         lines += report
-    save_installed(done)
     try:
         if not done & SHARED_SKILL_USERS:
-            remove_skills(HOME / ".agents" / "skills")
+            remove_skills(shared_skills())
         if not done and os.name != "nt":
             launcher_path().unlink(missing_ok=True)
     except OSError as e:
         lines.append(f"✗ couldn't remove everything: {e}")
+    save_installed(done)
     return lines
 
 
@@ -756,14 +779,8 @@ def apply_reminder():
     value = coachlib.get_reminder()
     done = load_installed()["tools"]
     lines = [f"agent-coach per-prompt reminder: {value}"]
-    for name in done:
-        if name not in PROMPT_HOOK_TOOLS:
-            continue
-        try:
-            ADAPTERS[name].apply_reminder()
-            lines.append(f"✓ {name}: per-prompt hook {'added' if value == 'on' else 'removed'}")
-        except (RuntimeError, OSError, ValueError) as e:
-            lines.append(f"✗ {name}: {e}")
+    for name, mark, report in each([n for n in done if n in PROMPT_HOOK_TOOLS], lambda a: a.apply_reminder()):
+        lines += [f"✓ {name}: per-prompt hook {'added' if value == 'on' else 'removed'}"] if mark == "✓" else report
     if "codex" in done:
         lines.append("    In Codex, run /hooks and trust the agent-coach hooks again (Codex asks whenever they change).")
     if value == "off" and "claude" in done:

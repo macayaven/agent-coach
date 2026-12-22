@@ -367,6 +367,81 @@ class YourOwnFilesTests(FakeHome):
             adapters.uninstall(["cursor"])
             self.assertEqual(self.commands(".cursor/hooks.json"), [name])
 
+    def test_our_command_wrapped_in_yours_is_yours(self):
+        adapters.install(["cursor"])
+        path = self.home / ".cursor" / "hooks.json"
+        data = json.loads(path.read_text())
+        mine = "mine.sh; " + adapters.hook_command("cursor", "prompt")
+        data["hooks"]["beforeSubmitPrompt"] = [{"command": mine}]
+        path.write_text(json.dumps(data))
+        adapters.install(["cursor"])
+        adapters.uninstall(["cursor"])
+        self.assertEqual(json.loads(path.read_text())["hooks"], {"beforeSubmitPrompt": [{"command": mine}]})
+
+    def test_a_later_edit_from_1_to_true_is_kept(self):
+        path = self.write(".gemini/settings.json", '{"x": 1}')
+        adapters.install(["gemini"])
+        path.write_text(path.read_text().replace('"x": 1', '"x": true'))
+        adapters.uninstall(["gemini"])
+        self.assertIs(json.loads(path.read_text())["x"], True)
+        self.assertTrue(adapters.backup_path(path).exists())
+
+    def test_settings_beside_the_events_are_put_back(self):
+        for text in ('{"hooks": {"enabled": true}}', '{"hooks": {"BeforeAgent": [], "Stop": []}}'):
+            path = self.write(".gemini/settings.json", text)
+            adapters.install(["gemini"])
+            adapters.uninstall(["gemini"])
+            self.assertEqual(path.read_text(), text)
+            self.assertFalse(adapters.backup_path(path).exists())
+
+    def test_our_hook_in_an_unexpected_group_does_not_crash(self):
+        entry = {"hooks": [{"command": adapters.hook_command("cursor", "session-start")}, {"command": "mine.sh"}]}
+        self.write(".cursor/hooks.json", json.dumps({"hooks": {"sessionStart": [entry]}}))
+        self.assertEqual(adapters.install(["cursor"])[0], "✓ cursor")
+        self.assertEqual(json.loads(self.read(".cursor/hooks.json"))["hooks"]["sessionStart"],
+                         [{"hooks": [{"command": "mine.sh"}]}, {"command": adapters.hook_command("cursor", "session-start")}])
+
+    def test_an_unexpected_error_fails_only_its_own_tool(self):
+        with mock.patch.object(adapters.ADAPTERS["cursor"], "install", side_effect=KeyError("odd")):
+            lines = adapters.install(["cursor", "gemini"])
+        self.assertIn("KeyError", lines[0])
+        self.assertEqual(adapters.load_installed()["tools"], ["gemini"])
+
+    def test_a_refused_skill_leaves_no_live_rules(self):
+        self.write(".copilot/skills/coach/SKILL.md", "mine")
+        self.write(".gemini/config/skills/coach/SKILL.md", "mine")
+        lines = adapters.install(["vscode", "antigravity"])
+        self.assertEqual([line[0] for line in lines[:2]], ["✗", "✗"])
+        self.assertFalse((self.home / ".copilot" / "copilot-instructions.md").exists())
+        self.assertFalse((self.home / ".gemini" / "config" / "rules" / "agent-coach.md").exists())
+
+    def test_your_gemini_command_may_mention_the_coach(self):
+        toml = self.write(".gemini/commands/coach.toml", '# unlike agent-coach\ndescription = "my trainer"\n')
+        before = toml.read_bytes()
+        adapters.install(["gemini"])
+        adapters.uninstall(["gemini"])
+        self.assertEqual(toml.read_bytes(), before)
+
+    @unittest.skipIf(os.name == "nt", "needs symlinks")
+    def test_your_link_to_a_drive_that_is_not_mounted_is_left_alone(self):
+        link = self.home / ".agents" / "skills" / "coach"
+        link.parent.mkdir(parents=True)
+        link.symlink_to("/Volumes/not-mounted/skills/coach")
+        self.assertTrue(adapters.install(["cursor"])[0].startswith("✗ cursor"))
+        adapters.uninstall(["cursor"])
+        self.assertEqual(os.readlink(link), "/Volumes/not-mounted/skills/coach")
+
+    @unittest.skipIf(os.name == "nt", "needs symlinks")
+    def test_a_skills_folder_shared_by_link_keeps_the_other_tools_skills(self):
+        (self.home / ".agents" / "skills").mkdir(parents=True)
+        (self.home / ".copilot").mkdir()
+        (self.home / ".copilot" / "skills").symlink_to(self.home / ".agents" / "skills")
+        adapters.install(["codex", "vscode"])
+        adapters.uninstall(["vscode"])
+        self.assertEqual(adapters.skill_problems(self.home / ".agents" / "skills"), [])
+        adapters.uninstall(["codex"])
+        self.assertEqual(os.listdir(self.home / ".agents" / "skills"), [])
+
     def test_a_file_with_your_content_is_backed_up_even_if_we_are_in_it(self):
         adapters.install(["codex"])
         path = self.home / ".codex" / "hooks.json"
@@ -425,9 +500,19 @@ class YourOwnFilesTests(FakeHome):
     def test_links_left_by_a_moved_checkout_are_replaced(self):
         link = self.home / ".agents" / "skills" / "coach"
         link.parent.mkdir(parents=True)
-        link.symlink_to(self.home / "old-place" / "skills" / "coach")
-        self.assertEqual(adapters.install(["cursor"])[0], "✓ cursor")
-        self.assertEqual(os.readlink(link), str(adapters.REPO / "skills" / "coach"))
+        cli = self.home / ".local" / "bin" / "coach"
+        cli.parent.mkdir(parents=True)
+        for old in (self.home / "old-place", self.home / "src" / "agent-coach"):
+            for path, tail in ((link, "skills/coach"), (cli, "bin/coach")):
+                if path.is_symlink():
+                    path.unlink()
+                path.symlink_to(old / tail)
+            adapters.installed_path().parent.mkdir(parents=True, exist_ok=True)
+            recorded = old if old.name == "old-place" else "/elsewhere"
+            adapters.installed_path().write_text(json.dumps({"repo": str(recorded), "tools": ["cursor"]}))
+            self.assertEqual(adapters.install(["cursor"])[0], "✓ cursor")
+            self.assertEqual(os.readlink(link), str(adapters.REPO / "skills" / "coach"))
+            self.assertEqual(os.readlink(cli), str(adapters.REPO / "bin" / "coach"))
 
     def test_windows_line_endings_come_back(self):
         settings = b'{\r\n  "theme": "dark"\r\n}\r\n'
@@ -447,6 +532,7 @@ class YourOwnFilesTests(FakeHome):
         lines = adapters.install(["cursor", "codex", "gemini", "vscode"])
         self.assertEqual([line.split(":")[0] for line in lines if line[0] in "✓✗"],
                          ["✓ cursor", "✗ codex", "✓ gemini", "✗ vscode"])
+        self.assertTrue(any(line.startswith("✗ codex") and "AGENTS.md isn't UTF-8" in line for line in lines), lines)
         self.assertEqual(adapters.load_installed()["tools"], ["cursor", "gemini"])
         adapters.save_installed({"vscode"})
         self.assertTrue(any(line.startswith("✗ vscode") for line in adapters.doctor()))
