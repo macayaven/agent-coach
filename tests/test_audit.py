@@ -209,6 +209,15 @@ class RepoTests(Fixture):
         self.write("package.json", json.dumps({"scripts": {"test": 'echo "Error: no test specified" && exit 1'}}), base=self.repo)
         self.assertEqual(audit.test_setup(audit.Reader(self.home), self.repo), [])
 
+    @needs_permissions
+    def test_unreadable_workflows_are_reported_not_hidden(self):
+        self.write(".github/workflows/ci.yml", "on: push\n", base=self.repo)
+        self.write("vitest.config.ts", "", base=self.repo)
+        facts = self.run_audit()["repo_facts"]
+        self.assertEqual((facts["ci"], facts["tests"]), ([".github/workflows/ci.yml"], ["vitest.config.ts"]))
+        locked = self.audit_with_locked(self.repo / ".github" / "workflows")
+        self.assert_reported(locked, "~/work/app/.github/workflows")
+
     def test_evals_measurement(self):
         m6 = lambda: [m for m in self.run_audit()["measurements"] if m["id"] == "M6"][0]  # noqa: E731
         self.assertFalse(m6()["value"])
@@ -300,6 +309,18 @@ class HooksPluginsMcpTests(Fixture):
         self.assert_reported(self.audit_with_locked(folder.parent), "~/plugins/demo")
 
     @needs_permissions
+    def test_unreadable_plugin_is_not_also_called_missing(self):
+        folder = self.home / "plugins" / "locked"
+        (folder / "inside").mkdir(parents=True)
+        self.write(".claude/settings.json", json.dumps({"enabledPlugins": {"locked@m": True, "gone@m": True}}))
+        self.write(".claude/plugins/installed_plugins.json", json.dumps(
+            {"plugins": {"locked@m": [{"installPath": str(folder / "inside")}]}}))
+        unchecked = self.audit_with_locked(folder)["unchecked"]
+        self.assertIn("plugin locked@m: its folder can't be read", unchecked)
+        self.assertIn("plugin gone@m: enabled but not installed here", unchecked)
+        self.assertNotIn("plugin locked@m: enabled but not installed here", unchecked)
+
+    @needs_permissions
     def test_unreadable_skills_are_reported_not_hidden(self):
         self.write(".claude/skills/mine/SKILL.md", "---\nname: mine\n---\n")
         result = self.audit_with_locked(self.home / ".claude" / "skills")
@@ -362,6 +383,19 @@ class HistoryAndHintTests(Fixture):
         self.assertEqual([(f["id"], f["status"]) for f in second["findings"]], [("A3", "open")])
         self.assertEqual(second["previous_run"], first["run"])
         self.assertTrue(Path(second["saved_to"]).is_file())
+
+    @needs_permissions
+    def test_a_run_that_cannot_be_saved_still_reports(self):
+        self.state.mkdir()
+        self.state.chmod(0o500)
+        try:
+            result = self.run_audit()
+            self.assertIsNone(audit.save(result))
+        finally:
+            self.state.chmod(0o700)
+        self.assertIsNone(result["saved_to"])
+        self.assertTrue(any("wasn't saved" in u for u in result["unchecked"]))
+        self.assertNotIn("Saved to", audit.text_report(result))
 
     def test_memory_hint(self):
         self.assertIsNone(audit.read_memory_hint())

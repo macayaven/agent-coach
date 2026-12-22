@@ -105,6 +105,7 @@ class Reader:
     def __init__(self, home):
         self.home = home
         self.problems = []
+        self.denied_paths = set()
 
     def show(self, path):
         """A path as the report shows it, with ~ for the audited home."""
@@ -116,6 +117,7 @@ class Reader:
 
     def denied(self, path, error):
         """Record a path that exists or may exist but can't be read, such as one a sandbox blocks."""
+        self.denied_paths.add(str(path))
         note = f"{self.show(path)}: couldn't read it ({error.strerror or error}); a sandbox may be blocking it"
         if note not in self.problems:
             self.problems.append(note)
@@ -143,8 +145,8 @@ class Reader:
         st = self.stat(path)
         return bool(st) and stat_module.S_ISDIR(st.st_mode)
 
-    def subfolders(self, path):
-        """The folders in path, by name; [] when it's absent. Path.glob would hide an unreadable one."""
+    def names(self, path, *patterns):
+        """What's in a folder, by name; [] when it's absent. Path.glob would hide an unreadable one."""
         if not self.is_dir(path):
             return []
         try:
@@ -154,7 +156,10 @@ class Reader:
         except OSError as error:
             self.denied(path, error)
             return []
-        return [path / name for name in names if self.is_dir(path / name)]
+        return [n for n in names if not patterns or any(fnmatch.fnmatchcase(n, p) for p in patterns)]
+
+    def subfolders(self, path):
+        return [path / name for name in self.names(path) if self.is_dir(path / name)]
 
     def text(self, path):
         st = self.stat(path)
@@ -309,13 +314,14 @@ def settings_files(reader, home, cwd, managed):
 
 
 def plugin_dirs(reader, home, settings):
-    """(name, folder) for each plugin Claude Code loads: enabled installs, then synced ones."""
+    """(name, folder) for each plugin Claude Code loads: enabled installs, then synced ones.
+    The folder is None when the plugin isn't installed here or its folder can't be read."""
     enabled = {}
     for _, _, data in settings:
         for key, on in as_dict(data.get("enabledPlugins")).items():
             enabled[key] = bool(on)
     installed = as_dict(as_dict(reader.json(home / ".claude" / "plugins" / "installed_plugins.json")).get("plugins"))
-    out = []
+    out, unreadable = [], set()
     for key, on in sorted(enabled.items()):
         if not on or key.endswith("@synced"):
             continue
@@ -326,6 +332,8 @@ def plugin_dirs(reader, home, settings):
             if str(path) and reader.is_dir(path):
                 folder = path
                 break
+            if str(path) in reader.denied_paths:
+                unreadable.add(key)
         out.append((key, folder))
     for bucket in reader.subfolders(home / ".claude" / "plugins" / "synced"):
         for folder in reader.subfolders(bucket):
@@ -333,7 +341,7 @@ def plugin_dirs(reader, home, settings):
             name = str(manifest.get("name") or folder.name)
             if enabled.get(f"{name}@synced", True):
                 out.append((f"{name}@synced", folder))
-    return out
+    return out, unreadable
 
 
 def plugin_manifest(reader, folder):
@@ -417,7 +425,7 @@ def project_root(reader, cwd, home, overridden):
 def test_setup(reader, root):
     hits = [f"{d}/" for d in ("tests", "test", "spec", "__tests__") if reader.is_dir(root / d)]
     hits += [f for f in ("pytest.ini", "tox.ini", "noxfile.py", "Cargo.toml", "go.mod") if reader.is_file(root / f)]
-    hits += [p.name for p in sorted(root.glob("jest.config.*")) + sorted(root.glob("vitest.config.*"))]
+    hits += reader.names(root, "jest.config.*", "vitest.config.*")
     pyproject = reader.text(root / "pyproject.toml") if reader.is_file(root / "pyproject.toml") else None
     if pyproject and "[tool.pytest" in pyproject:
         hits.append("pyproject.toml [tool.pytest]")
@@ -432,14 +440,14 @@ def test_setup(reader, root):
 
 
 def ci_config(reader, root):
-    hits = [f".github/workflows/{p.name}" for p in sorted((root / ".github" / "workflows").glob("*.y*ml"))]
+    hits = [f".github/workflows/{name}" for name in reader.names(root / ".github" / "workflows", "*.y*ml")]
     hits += [f for f in (".gitlab-ci.yml", ".circleci/config.yml", "azure-pipelines.yml") if reader.is_file(root / f)]
     return hits
 
 
 def evals_present(reader, root):
     hits = [f"{d}/" for d in ("evals", "eval") if reader.is_dir(root / d)]
-    hits += [p.name for p in sorted(root.glob("promptfooconfig.*"))]
+    hits += reader.names(root, "promptfooconfig.*")
     return hits
 
 
@@ -545,7 +553,7 @@ def audit(repo=None, home=None, overridden=None, managed="default"):
     candidates, excluded = drop_excluded(instruction_candidates(reader, home, overridden, cwd, managed),
                                          exclude_patterns(settings))
     files = collect_instructions(reader, candidates, home)
-    plugins = plugin_dirs(reader, home, settings)
+    plugins, unreadable = plugin_dirs(reader, home, settings)
 
     root = project_root(reader, cwd, home, overridden)
     cloud = in_cloud_folder(root)
@@ -564,7 +572,8 @@ def audit(repo=None, home=None, overridden=None, managed="default"):
             hook_rows.append({"event": event, "source": shown, "count": n})
     for name, folder in plugins:
         if folder is None:
-            unchecked.append(f"plugin {name}: enabled but not installed here")
+            unchecked.append(f"plugin {name}: " + ("its folder can't be read" if name in unreadable
+                                                   else "enabled but not installed here"))
             continue
         for event, n in plugin_hooks(reader, folder).items():
             hook_rows.append({"event": event, "source": f"plugin {name}", "count": n})
@@ -664,7 +673,7 @@ def audits_dir(result):
 
 
 def previous_audit(folder):
-    runs = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    runs = sorted(folder.glob("*.json")) if os.path.isdir(folder) else []
     for path in reversed(runs):
         try:
             return path, json.loads(path.read_text(encoding="utf-8"))
@@ -686,15 +695,21 @@ def mark_status(result, previous):
 
 
 def save(result):
+    """Keep this run for the next one to compare with. If it can't be kept, the report says so."""
     folder = audits_dir(result)
     _, previous = previous_audit(folder)
     run = datetime.datetime.now().strftime("%Y-%m-%dT%H%M%S")
     result["run"] = run
     mark_status(result, previous)
-    folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{run}.json"
     result["saved_to"] = str(path)
-    path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    except OSError as error:
+        result["saved_to"] = None
+        result["unchecked"].append(f"this run wasn't saved in {folder} ({error.strerror}), so the next can't compare with it")
+        return None
     return path
 
 

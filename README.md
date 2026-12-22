@@ -25,7 +25,7 @@ git clone https://github.com/macayaven/agent-coach ~/agent-coach
 
 `coach install` sets up every supported tool it finds on your machine. To pick tools yourself, name them: `coach install claude codex cursor`.
 
-The coach keeps to files of its own. It adds hooks to each tool's hook settings and, where a tool has no hooks, a rules file that belongs to it. It never writes its rules into `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`, so instruction files you maintain or link from elsewhere stay untouched. The first time it edits a settings file, it keeps the original beside it as `<name>.agent-coach.bak`. `coach uninstall` removes everything it added.
+The coach keeps to files of its own. It adds hooks to each tool's hook settings and, where a tool has no hooks, a rules file that belongs to it. It never writes its rules into `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`, so instruction files you maintain or link from elsewhere stay untouched. The first time it edits a settings file, it keeps the original beside it as `<name>.agent-coach.bak`. `coach uninstall` removes its hooks, rules and skills, and puts back each file it edited if you haven't changed it since. It won't replace a skill, command or file of yours that has the same name, or edit a settings file it can't read safely: it says so and moves on to the next tool. The saved mode in `~/.agent-coach` and the `coach` command stay.
 
 | Tool | What gets installed | How coaching reaches each request |
 |---|---|---|
@@ -38,7 +38,7 @@ The coach keeps to files of its own. It adds hooks to each tool's hook settings 
 
 Hooks run through a small launcher, `~/.agent-coach/bin/coach-hook`, which finds a working Python 3 each time. They keep working after a Python upgrade.
 
-Restart each tool after installing.
+Restart each tool after installing. `coach doctor` checks that each tool's hooks, rules and skills are really in place and says how to fix what isn't. In the output of `coach` commands, `✓` means done, `!` means there's a step for you, and `✗` means it failed; a command with a `✗` exits with an error code.
 
 If you only use Claude Code, you can skip the clone and install the plugin directly:
 
@@ -125,7 +125,7 @@ Practices change quickly, so the technique index carries a `reviewed:` date and 
 - **Review.** A second job, which runs no agent, checks the result and opens a pull request for you to review and merge. It refuses more than three technique removals, discards edits to `REFRESH.md`, and runs the tests, which include consistency checks: cross-references resolve, every "Outdated" line has a `retired.md` entry, and every cited site is one the refresh can fetch. A run whose only change is the review date opens a pull request at most every 28 days. If you haven't merged the last one, the next run builds on it, including fixes you pushed to it. [CONTRIBUTING.md](CONTRIBUTING.md#review-a-refresh-pull-request) has the review steps.
 - **Cost.** It varies with how much changed. The first two weekly runs took 74 turns and $1.18, then 124 turns and $3.04 (December 2026). A run stops at 160 turns. Each run's log has a line like `Agent finished: 74 turns, $1.18`.
 - **Enabling it.** The refresh calls the Claude API, so it needs a sign-in and credit. See [Set up the weekly refresh](#set-up-the-weekly-refresh).
-- **Getting the update.** Run `coach update` on each machine. It pulls the repository and refreshes every installed tool.
+- **Getting the update.** Run `coach update` on each machine. It pulls the repository, refreshes every installed tool and shows the commit it ended on. If the pull or a tool fails, it carries on with the rest and exits with an error code.
 - **Staleness warning.** If the techniques were last reviewed more than 45 days ago, the coach tells you once per session to update.
 
 ## Set up the weekly refresh

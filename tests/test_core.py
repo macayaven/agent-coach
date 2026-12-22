@@ -2,6 +2,7 @@ import datetime
 import importlib.util
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -182,6 +183,25 @@ class ClaudeHookTests(IsolatedState):
         out = coach_hook.handle("claude", "prompt", {"prompt": "coach off"})
         self.assertEqual(out["decision"], "block")
         self.assertEqual(coachlib.get_mode(), "off")
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs POSIX permissions as non-root")
+    def test_a_setting_that_cannot_be_saved_reaches_the_model(self):
+        os.chmod(self.tmp.name, 0o500)
+        try:
+            for prompt in ("coach off", "coach reminder off"):
+                out = coach_hook.handle("claude", "prompt", {"prompt": prompt})
+                self.assertIn("couldn't be saved", out["hookSpecificOutput"]["additionalContext"])
+                self.assertEqual(coach_hook.handle("cursor", "prompt", {"prompt": prompt}), {"continue": True})
+        finally:
+            os.chmod(self.tmp.name, 0o700)
+        self.assertEqual(coachlib.get_mode(), "force")
+
+    def test_an_ordinary_prompt_loads_only_light_modules(self):
+        code = ("import io, runpy, sys; sys.argv = ['hook', 'claude', 'prompt']; sys.stdin = io.StringIO('{\"prompt\": \"hi\"}');"
+                f"runpy.run_path({str(ROOT / 'hooks' / 'coach_hook.py')!r}, run_name='__main__');"
+                "print([m for m in ('adapters', 'audit', 'subprocess', 'zipfile') if m in sys.modules])")
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(out.stdout.splitlines()[-1], "[]", out.stderr)
 
     def test_off_adds_nothing(self):
         coachlib.set_mode("off")
