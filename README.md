@@ -6,11 +6,11 @@ It has three modes:
 
 | Mode | What happens on each request |
 |---|---|
-| `force` (default) | The agent holds off, names the one to three techniques your request was missing, and gives you a fill-in-the-blanks skeleton to redo it, with likely options for each blank and a last one, "You decide", for when you're not sure. Pick options or write your own: on a multiple-choice card where the tool has one (Claude Code, the Antigravity App and CLI, Codex in Plan mode), elsewhere with a short reply like `1a 2c 3: my own text`. It assembles the improved request, marking what it chose for any "You decide" blank, says what improved and what's still missing, and does the work in the same step. |
+| `force` (default) | The agent holds off, names the one to three techniques your request was missing, and gives you a fill-in-the-blanks skeleton to redo it, with likely options for each blank and a last one, "You decide", for when you're not sure. Pick options or write your own: on a multiple-choice card where the tool has one (Claude Code, the Antigravity App and CLI, Codex with a recent model), elsewhere with a short reply like `1a 2c 3: my own text`. It assembles the improved request, marking what it chose for any "You decide" blank, says what improved and what's still missing, and does the work in the same step. |
 | `suggest` | The agent does the work as asked, then adds a short **Coach** note with the techniques and a better version of your request. |
 | `off` | No coaching. |
 
-In any mode, say `why` to get the full rationale for a technique, with its sources. In force mode, pure questions and tiny edits go straight through, and `coach skip` or `urgent` bypasses coaching for one request. Codex offers its question card only in Plan mode unless you turn on its under-development `default_mode_request_user_input` feature, and its Default-mode instructions forbid multiple-choice questions written as text, so there you may get the plain skeleton.
+In any mode, say `why` to get the full rationale for a technique, with its sources. In force mode, pure questions and tiny edits go straight through, and `coach skip` or `urgent` bypasses coaching for one request. In Codex, whether you get the card depends on the model and version: Codex CLI 0.177 with GPT-6.3 Astra asked with it in Default mode (checked in December 2026), while older setups may offer it only in Plan mode and give you the plain skeleton elsewhere.
 
 The techniques come from a sourced [catalogue](skills/agent-coach/references/index.md) that is refreshed every week (see [Keeping it current](#keeping-it-current)). The coach is built to stay cheap in context (see [Context cost](#context-cost)).
 
@@ -183,7 +183,7 @@ claude plugin eval . --runs 3 --ablation none --case 'audit-*' --allow-tools Bas
 
 CI runs the first four on every pull request.
 
-The eval suite in `evals/` checks that force mode asks for a redo, with options for each blank, without loading technique files, suggest mode does the task and adds a note, plain questions are answered directly, and off stays quiet. The `audit-*` cases replay a recorded audit of a fake home in `tests/fixtures/` and check that the report ranks at most three gaps with evidence, works without a memory tool, and ignores an instruction planted in the `/insights` report. They replay instead of collecting because the eval sandbox can't read `.claude/` folders; the unit tests cover the collector.
+The eval suite in `evals/` checks that force mode asks for a redo, with options for each blank, without loading technique files, suggest mode does the task and adds a note, plain questions are answered directly, `coach skip` gets the task done, and off stays quiet. The `audit-*` cases replay a recorded audit of a fake home in `tests/fixtures/` and check that the report ranks at most three gaps with evidence, works without a memory tool, and ignores an instruction planted in the `/insights` report. They replay instead of collecting because the eval sandbox can't read `.claude/` folders; the unit tests cover the collector.
 
 ## How it works
 
@@ -204,7 +204,7 @@ Installing Agent Coach lets this repository put instructions into your agents an
 - Cursor, VS Code Copilot and Antigravity can't add context to each prompt, so the rules arrive once per session. In a very long session the coaching can fade; start a new chat.
 - If both Codex and VS Code Copilot are installed, Copilot may list the skills twice, because it can read `~/.agents/skills` as well as `~/.copilot/skills`.
 - `coach audit` reads Claude Code's config files. A sandboxed shell may not be allowed to: the `claude plugin eval` sandbox blocks every `.claude/` folder, `~/.claude` included, and Claude Code's own sandbox may too. The audit then lists the files it couldn't read instead of treating them as missing. Run it in your own terminal for a full result.
-- Developed and tested on Linux. macOS should behave the same. Windows is untested; there, skills are copied instead of symlinked and `coach` isn't put on PATH.
+- CI tests Linux and macOS. Windows is untested; there, skills are copied instead of symlinked and `coach` isn't put on PATH.
 
 ## Layout
 

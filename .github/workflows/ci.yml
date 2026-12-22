@@ -2,8 +2,8 @@
 # the hooks, mode switching, the context-size budgets, and the script that
 # vets the weekly refresh.
 #
-# Two legs: the runner's own python3, and the oldest Python the README
-# promises (3.8). Python changed how pathlib reports unreadable paths in 3.14,
+# Three legs: the runner's own python3 on Linux and on macOS, and the oldest
+# Python the README promises (3.8). Python changed how pathlib reports unreadable paths in 3.14,
 # so a single new interpreter can't see bugs that only older ones hit.
 # Prebuilt 3.8 exists for ubuntu-24.04 but not for ubuntu-latest (26.04).
 name: CI
@@ -18,16 +18,20 @@ permissions:
 
 jobs:
   tests:
-    name: tests (${{ matrix.python || 'runner python3' }})
+    name: tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-          - os: ubuntu-24.04
+          - name: runner python3
+            os: ubuntu-latest
+          - name: "3.8"
+            os: ubuntu-24.04
             python: "3.8"
+          - name: macOS
+            os: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
