@@ -1,14 +1,14 @@
 ---
-verified: 2026-11-22
+verified: 2026-12-21
 ---
 
 # 4. Explore → plan → implement → verify (plan mode)
 
 - **What:** read-only research and a plan you can review, before any edits. Where to find it:
-  - Claude Code: Shift+Tab or `/plan`
-  - Codex: `/plan`
-  - Cursor: Shift+Tab (plans are saved to `.cursor/plans/`)
-  - Antigravity: Planning mode, which produces an implementation-plan artifact
+  - Claude Code: Shift+Tab or `/plan` (shell commands can still change files)
+  - Codex: `/plan` or Shift+Tab
+  - Grok Build (formerly Cursor): Shift+Tab (plans can be saved to `.cursor/plans/`)
+  - Antigravity: Planning mode or `/plan`, which produces an implementation-plan artifact
   - Copilot: research → plan → iterate on a branch
 - **Use when:** multi-file changes, ambiguous requests, unfamiliar code, several valid approaches.
 - **Overkill:** one-line diffs and routine tasks. Anthropic notes that a plain first prompt in a fresh session already does the right thing in most cases. Plan mode is a tool, not a ritual.
@@ -19,5 +19,8 @@ verified: 2026-11-22
   - Cursor: best practices for coding with agents (2026-01-09): https://cursor.com/blog/agent-best-practices
   - Cursor: dynamic planning agents (2026-01-30): https://cursor.com/blog/dynamic-planning-agents
   - Antigravity CLI best practices: https://antigravity.google/docs/cli/best-practices
-  - Antigravity artifact review & subagents: https://antigravity.google/docs/artifact-review, https://antigravity.google/docs/subagents
+  - Antigravity artifact review & `/plan`: https://antigravity.google/docs/artifact-review, https://antigravity.google/docs/plan
+  - Claude Code permission modes: https://code.claude.com/docs/en/permission-modes
+  - Codex best practices: https://learn.chatgpt.com/guides/best-practices
+  - Grok Build (formerly Cursor) changelog: https://cursor.com/changelog
   - GitHub Copilot cloud agent best practices: https://docs.github.com/en/copilot/tutorials/cloud-agent/get-the-best-results

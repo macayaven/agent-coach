@@ -18,3 +18,4 @@ verified: 2026-11-22
 - **Sources:**
   - Claude Code best practices: https://code.claude.com/docs/en/best-practices
   - Codex best practices: https://learn.chatgpt.com/guides/best-practices
+  - Codex custom prompts (deprecated): https://learn.chatgpt.com/docs/custom-prompts
