@@ -10,7 +10,7 @@ It has three modes:
 | `suggest` | The agent does the work as asked, then adds a short **Coach** note with the techniques and a better version of your request. |
 | `off` | No coaching. |
 
-In any mode, say `why` to get the full rationale for a technique, with its sources. In force mode, pure questions and tiny edits go straight through, and `coach skip` or `urgent` bypasses coaching for one request. In Codex, whether you get the card depends on the model and version: Codex CLI 0.177 with GPT-6.3 Astra asked with it in Default mode (checked in December 2026), while older setups may offer it only in Plan mode and give you the plain skeleton elsewhere.
+In any mode, say `why` to get the full rationale for a technique, with its sources. In force mode, pure questions and tiny edits go straight through. So does a request that already states the goal, where to work, the constraints and how to tell it's done. `coach skip` or `urgent` bypasses coaching for one request. In Codex, whether you get the card depends on the model and version: Codex CLI 0.177 with GPT-6.3 Astra asked with it in Default mode (checked in December 2026), while older setups may offer it only in Plan mode and give you the plain skeleton elsewhere.
 
 The techniques come from a sourced [catalogue](skills/agent-coach/references/index.md) that is refreshed every week (see [Keeping it current](#keeping-it-current)). The coach is built to stay cheap in context (see [Context cost](#context-cost)).
 
@@ -161,7 +161,7 @@ The coach loads as little as it can, and only when it's needed. Figures are esti
 
 | When | Tokens | What loads |
 |---|---|---|
-| Start of each session | about 580 in `force`, 300 in `suggest` | The rules for the current mode only |
+| Start of each session | about 630 in `force`, 300 in `suggest` | The rules for the current mode only |
 | Each prompt (Claude Code, Codex, Gemini CLI) | under 20; 0 with `coach reminder off` | A one-line mode reminder |
 | First coached request in a session | about 1,200 | The technique index: when each technique applies, and its redo skeleton |
 | Each time you ask `why` | up to about 730 | The one technique file with the rationale and sources |
@@ -183,7 +183,7 @@ claude plugin eval . --runs 3 --ablation none --case 'audit-*' --allow-tools Bas
 
 CI runs the first four on every pull request.
 
-The eval suite in `evals/` checks that force mode asks for a redo, with options for each blank, without loading technique files, suggest mode does the task and adds a note, plain questions are answered directly, `coach skip` gets the task done, and off stays quiet. The `audit-*` cases replay a recorded audit of a fake home in `tests/fixtures/` and check that the report ranks at most three gaps with evidence, works without a memory tool, and ignores an instruction planted in the `/insights` report. They replay instead of collecting because the eval sandbox can't read `.claude/` folders; the unit tests cover the collector.
+The eval suite in `evals/` checks that force mode asks for a redo, with options for each blank, without loading technique files, suggest mode does the task and adds a note, plain questions are answered directly, a complete request goes straight to work while a nearly complete one still gets the redo, `coach skip` gets the task done, and off stays quiet. The `audit-*` cases replay a recorded audit of a fake home in `tests/fixtures/` and check that the report ranks at most three gaps with evidence, works without a memory tool, and ignores an instruction planted in the `/insights` report. They replay instead of collecting because the eval sandbox can't read `.claude/` folders; the unit tests cover the collector.
 
 ## How it works
 

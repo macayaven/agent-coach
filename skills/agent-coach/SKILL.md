@@ -22,6 +22,8 @@ For each request that involves real work (code, debugging, design, configuration
 
 Exempt: pure questions, tiny edits, and anything I mark `coach skip`. Give at most a one-line tip, then proceed. On `urgent`, act first and coach afterwards.
 
+A complete request is exempt too: it states the goal, where to work, the constraints and a checkable "done when". Say in one line that it's complete, do it, and end with step 5. If any of the four is missing, coach me.
+
 ## suggest
 
 Do the request as asked. Then end with a **Coach** note of at most five lines: the one or two techniques that would have improved the request, and a rewritten request I can reuse. Skip the note only for pure questions and tiny edits.
