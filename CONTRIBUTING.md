@@ -49,7 +49,7 @@ claude plugin eval . --runs 3 --ablation none   # behavior; makes real model cal
 claude plugin eval . --runs 3 --ablation none --case 'audit-*' --allow-tools Bash   # audit behavior
 ```
 
-CI runs the unit tests twice: once on the runner's `python3` and once on Python 3.8, the oldest the README supports. To try an old Python locally: `uv run --python 3.8 python -m unittest discover -s tests`. In `bin/audit.py`, check paths with the `Reader` (`stat`, `exists`, `is_file`, `is_dir`, `subfolders`), not `Path.exists`, `is_dir`, `glob` or `iterdir`. Up to Python 3.13 those raise on an unreadable folder, and `glob` silently skips one. The `Reader` lists such a folder under "Not checked".
+CI runs the tests three times: on the runner's `python3` on Linux and on macOS, and on Python 3.8, the oldest the README supports. To try an old Python locally: `uv run --python 3.8 python -m unittest discover -s tests`. In `bin/audit.py`, check paths with the `Reader` (`stat`, `exists`, `is_file`, `is_dir`, `subfolders`), not `Path.exists`, `is_dir`, `glob` or `iterdir`. Up to Python 3.13 those raise on an unreadable folder, and `glob` silently skips one. The `Reader` lists such a folder under "Not checked".
 
 Run the evals when you change `SKILL.md`, the reminders in `bin/coachlib.py`, or `index.md`. A wording change that looks harmless can stop the coach from coaching. Run the `audit-*` cases when you change `skills/coach-audit/SKILL.md` or the audit's JSON. They replay `tests/fixtures/audit-replay.json`; after changing the collector or its fixture, rebuild it with `python3 tests/fixtures/make_replay.py` (a unit test fails until you do).
 
