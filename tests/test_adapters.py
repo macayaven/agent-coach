@@ -19,7 +19,10 @@ class FakeHome(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
         env = {"AGENT_COACH_STATE": str(self.home / ".agent-coach" / "state"), "CODEX_HOME": str(self.home / ".codex")}
-        for patcher in (mock.patch.object(adapters, "HOME", self.home), mock.patch.dict(os.environ, env)):
+        self.ask_codex = adapters.Codex.hook_trust  # the tests below never start the real Codex
+        trusted = {"SessionStart": "trusted", "UserPromptSubmit": "trusted"}
+        for patcher in (mock.patch.object(adapters, "HOME", self.home), mock.patch.dict(os.environ, env),
+                        mock.patch.object(adapters.Codex, "hook_trust", lambda self: trusted)):
             patcher.start()
             self.addCleanup(patcher.stop)
         for key in ("CLAUDE_CONFIG_DIR", "AGENT_COACH_MODE", "EVAL_AGENT_COACH_MODE", "AGENT_COACH_REMINDER", "EVAL_AGENT_COACH_REMINDER"):
@@ -611,13 +614,41 @@ class DoctorTests(FakeHome):
         adapters.update()
         self.assertEqual(self.marked("✗"), [])
 
+    def fake_codex(self, script):
+        path = self.home / "bin" / "codex"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"#!{sys.executable}\n{script}")
+        path.chmod(0o755)
+
     def test_codex_hooks_waiting_for_trust(self):
         adapters.install(["codex"])
-        self.assertIn("SessionStart, UserPromptSubmit", self.marked("!")[0])
-        path = self.home / ".codex" / "hooks.json"
-        (self.home / ".codex" / "config.toml").write_text(
-            "".join(f'[hooks.state."{path}:{event}:0:0"]\ntrusted_hash = "x"\n' for event in ("session_start", "user_prompt_submit")))
-        self.assertEqual(self.marked("!"), [])
+        hooks = [{"eventName": "sessionStart", "command": "rex", "trustStatus": "untrusted", "enabled": True},
+                 {"eventName": "sessionStart", "command": adapters.hook_command("codex", "session-start"),
+                  "trustStatus": "modified", "enabled": True},
+                 {"eventName": "userPromptSubmit", "command": adapters.hook_command("codex", "prompt"),
+                  "trustStatus": "trusted", "enabled": True}]
+        env = {"PATH": str(self.home / "bin")}
+        with mock.patch.object(adapters.Codex, "hook_trust", self.ask_codex), mock.patch.dict(os.environ, env):
+            self.assertIn("couldn't ask", self.marked("!")[0])  # not on PATH
+            for broken in ("import sys; sys.exit(1)", "print('not json')", "print('{\"id\": 2, \"error\": {}}')"):
+                self.fake_codex(broken)
+                self.assertIn("couldn't ask", self.marked("!")[0], broken)
+            reply = "import json, sys\nfor line in sys.stdin:\n    m = json.loads(line)\n    if m['method'] == 'hooks/list':\n" \
+                    "        print(json.dumps({'method': 'note'}))\n" \
+                    "        print(json.dumps({'id': m['id'], 'result': {'data': [{'hooks': HOOKS}]}}), flush=True)\n"
+            self.fake_codex(reply.replace("HOOKS", repr(hooks)))
+            self.assertEqual(len(self.marked("!")), 1)
+            self.assertIn("SessionStart (modified)", self.marked("!")[0])
+            self.assertNotIn("UserPromptSubmit", self.marked("!")[0])
+            self.assertTrue(any("SessionStart (modified)" in line for line in adapters.update()))
+            hooks[1]["trustStatus"] = "trusted"
+            self.fake_codex(reply.replace("HOOKS", repr(hooks)))
+            self.assertEqual(self.marked("!"), [])
+            hooks[2]["enabled"] = False
+            self.fake_codex(reply.replace("HOOKS", repr(hooks)))
+            self.assertIn("UserPromptSubmit (turned off)", self.marked("!")[0])
+            self.fake_codex(reply.replace("HOOKS", "[]"))
+            self.assertIn("SessionStart (not listed)", self.marked("!")[0])
 
     def test_tools_installed_from_another_checkout(self):
         adapters.installed_path().parent.mkdir(parents=True)

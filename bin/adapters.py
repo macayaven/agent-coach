@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import zipfile
 from pathlib import Path
 
@@ -485,25 +486,47 @@ class Codex:
         pass  # the hooks read the mode
 
     def update(self):
-        return self.install()
+        return self.install() or self.to_do()
 
     def problems(self):
         wanted = [(event, hook_command("codex", arg)) for event, arg in self.EVENTS if wants_hook(arg)]
         return hook_problems(self.hooks_file(), wanted) + skill_problems(shared_skills())
 
-    def to_do(self):
-        """Hooks Codex has no trust entry for: it skips those. Codex records trust in config.toml
-        by file, event and position; the format isn't documented, so this is only a hint."""
+    def hook_trust(self):
+        """{event: trust status} for the coach's hooks, from Codex itself, or None if it can't be asked.
+        Its config file can't tell: an entry there outlives a change to the hook, which Codex then skips."""
+        codex = shutil.which("codex")
+        if not codex:
+            return None
+        messages = [{"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "agent-coach", "version": "0"}}},
+                    {"method": "initialized"},
+                    {"id": 2, "method": "hooks/list", "params": {"cwds": [str(HOME)]}}]
         try:
-            hooks = json.loads(read_text(self.hooks_file()))["hooks"]
-            config = codex_home() / "config.toml"
-            trusted = read_text(config) if config.exists() else ""
-            waiting = [event for event, _ in self.EVENTS for i, group in enumerate(hooks.get(event, []))
-                       for j, handler in enumerate(group["hooks"]) if is_ours(handler)
-                       and f':{re.sub("(?<!^)(?=[A-Z])", "_", event).lower()}:{i}:{j}"]' not in trusted]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return []
-        return [f"Codex has no record that you trust its hooks ({', '.join(waiting)}): run /hooks in Codex"] if waiting else []
+            with subprocess.Popen([codex, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL) as server:
+                timer = threading.Timer(15, server.kill)
+                timer.start()
+                try:
+                    server.stdin.write("".join(json.dumps(m) + "\n" for m in messages).encode())
+                    server.stdin.flush()
+                    replies = (json.loads(line) for line in server.stdout)
+                    folders = next(r for r in replies if r.get("id") == 2)["result"]["data"]
+                finally:
+                    timer.cancel()
+                    server.kill()
+            return {h["eventName"][0].upper() + h["eventName"][1:]: h["trustStatus"] if h["enabled"] else "turned off"
+                    for folder in folders for h in folder["hooks"] if is_ours(h)}
+        except (OSError, ValueError, LookupError, TypeError, AttributeError, StopIteration):
+            return None
+
+    def to_do(self):
+        """Codex skips a hook you haven't trusted, or that changed or moved since."""
+        trust = self.hook_trust()
+        if trust is None:
+            return ["couldn't ask Codex whether it trusts the coach's hooks. To check, run /hooks in Codex"]
+        status = {event: trust.get(event, "not listed") for event, arg in self.EVENTS if wants_hook(arg)}
+        skipped = [f"{event} ({state})" for event, state in status.items() if state not in ("trusted", "managed")]
+        return [f"Codex skips these coach hooks until you trust them: {', '.join(skipped)}. Run /hooks in Codex"] if skipped else []
 
 
 class Gemini:
