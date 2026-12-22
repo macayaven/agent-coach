@@ -72,7 +72,8 @@ def write_launcher():
 
 
 # The whole of `"<...>/bin/coach-hook" codex prompt`, or `"<python>" "<...>/hooks/coach_hook.py" codex prompt`
-OUR_COMMAND = re.compile(r'(?:"[^"]*" )?"[^"]*[/\\](?:coach-hook|coach_hook\.py)" (?:codex|gemini|cursor) (?:session-start|prompt)')
+OUR_COMMAND = re.compile(r'(?:"[^"]*[/\\]coach-hook"|"[^"]*" "[^"]*[/\\]coach_hook\.py")'
+                         r' (?:codex|gemini|cursor) (?:session-start|prompt)')
 
 
 def is_ours(handler) -> bool:
@@ -873,15 +874,14 @@ def link_cli():
     if os.name == "nt":
         return f'Run the CLI as: "{sys.executable}" "{REPO / "bin" / "coach"}"'
     target = HOME / ".local" / "bin" / "coach"
-    if is_our_link(target, "bin", "coach") if target.is_symlink() else not target.exists():
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.is_symlink():
-                target.unlink()
-            target.symlink_to(REPO / "bin" / "coach")
-        except OSError as e:
-            return f"! couldn't link `coach` ({e}). Run it as {REPO / 'bin' / 'coach'}"
-    else:
-        return f"! {target} is another program, so `coach` wasn't linked there. Run it as {REPO / 'bin' / 'coach'}"
+    try:
+        if not (is_our_link(target, "bin", "coach") if target.is_symlink() else not target.exists()):
+            return f"! {target} is another program, so `coach` wasn't linked there. Run it as {REPO / 'bin' / 'coach'}"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_symlink():
+            target.unlink()
+        target.symlink_to(REPO / "bin" / "coach")
+    except OSError as e:
+        return f"! couldn't link `coach` ({e}). Run it as {REPO / 'bin' / 'coach'}"
     on_path = str(target.parent) in os.environ.get("PATH", "").split(os.pathsep)
     return f"`coach` linked at {target}" + ("" if on_path else " (add ~/.local/bin to your PATH)")
