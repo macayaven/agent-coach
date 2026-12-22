@@ -30,7 +30,7 @@ The coach keeps to files of its own. It adds hooks to each tool's hook settings 
 | Tool | What gets installed | How coaching reaches each request |
 |---|---|---|
 | Claude Code (CLI, desktop app, IDE extensions) | A Claude Code plugin: hooks and skills | A hook on every prompt |
-| Codex (CLI, IDE extension, ChatGPT desktop app) | Two hooks in `~/.codex/hooks.json`, skills in `~/.agents/skills` | A hook on every prompt, once you trust the hooks: run `/hooks` in Codex |
+| Codex (CLI, IDE extension, ChatGPT desktop app) | Two hooks in `~/.codex/hooks.json`, skills in `~/.agents/skills` | A hook on every prompt, once you trust the hooks: run `/hooks` in Codex. `coach doctor` tells you if Codex is skipping one |
 | Gemini CLI | Two hooks in `~/.gemini/settings.json`, a `/coach` command, skills in `~/.agents/skills` | A hook on every prompt |
 | Antigravity (app, IDE, `agy` CLI) | Its own rules file, `~/.gemini/config/rules/agent-coach.md`, and skills in `~/.gemini/config/skills` | Always-on rules, read when a session starts |
 | Cursor (IDE, `agent` CLI) | Two hooks in `~/.cursor/hooks.json`, skills in `~/.agents/skills` | Rules injected when a chat starts |
