@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -134,7 +135,7 @@ class InstallTests(FakeHome):
         self.assertIn("active in force mode", rule)
 
         adapters.uninstall(["gemini", "antigravity"])
-        self.assertEqual(self.hooks(".gemini/settings.json"), {})
+        self.assertFalse((self.home / ".gemini/settings.json").exists())  # the coach created it
         self.assertFalse((self.home / ".gemini/config/rules/agent-coach.md").exists())
         self.assertEqual(self.read(".gemini/GEMINI.md"), "# Mine\n")
 
@@ -170,7 +171,7 @@ class InstallTests(FakeHome):
         self.assertEqual(len(data["hooks"]["sessionStart"]), 1)
         self.assertEqual(len(data["hooks"]["beforeSubmitPrompt"]), 1)
         adapters.uninstall(["cursor"])
-        self.assertEqual(json.loads(self.read(".cursor/hooks.json"))["hooks"], {})
+        self.assertFalse((self.home / ".cursor/hooks.json").exists())
 
     def test_reinstall_replaces_hooks_from_earlier_versions(self):
         (self.home / ".cursor").mkdir()
@@ -180,6 +181,84 @@ class InstallTests(FakeHome):
         commands = [h["command"] for h in json.loads(self.read(".cursor/hooks.json"))["hooks"]["sessionStart"]]
         self.assertEqual(len(commands), 1)
         self.assertIn("coach-hook", commands[0])
+
+    def test_reinstall_keeps_our_hook_in_its_place(self):
+        # Codex ties its trust in a hook to the hook's position in the file.
+        adapters.install(["codex", "cursor"])
+        path = self.home / ".codex" / "hooks.json"
+        data = json.loads(path.read_text())
+        data["hooks"]["SessionStart"].append({"hooks": [{"type": "command", "command": "later.sh"}]})
+        path.write_text(json.dumps(data))
+        cursor = self.home / ".cursor" / "hooks.json"
+        data = json.loads(cursor.read_text())
+        data["hooks"]["sessionStart"].append({"command": "later.sh"})
+        cursor.write_text(json.dumps(data))
+        lines = adapters.install(["codex", "cursor"])
+        self.assertTrue(any("/hooks" in line for line in lines), lines)  # the file was reformatted
+        settled = path.read_bytes(), cursor.read_bytes()
+        lines = adapters.install(["codex", "cursor"])
+        self.assertEqual((path.read_bytes(), cursor.read_bytes()), settled)
+        self.assertFalse(any("/hooks" in line for line in lines), lines)  # unchanged: nothing to trust again
+        commands = [g["hooks"][0]["command"] for g in self.hooks(".codex/hooks.json")["SessionStart"]]
+        self.assertIn("coach-hook", commands[0])
+        self.assertEqual(commands[1:], ["later.sh"])
+        commands = [h["command"] for h in self.hooks(".cursor/hooks.json")["sessionStart"]]
+        self.assertIn("coach-hook", commands[0])
+        self.assertEqual(commands[1:], ["later.sh"])
+
+    def test_uninstall_restores_a_settings_file_exactly(self):
+        original = '{"theme":"dark",\n   "hooks": {"SessionStart": [{"hooks": [{"command": "mine.sh"}]}]}}'
+        path = self.home / ".gemini" / "settings.json"
+        path.parent.mkdir()
+        path.write_text(original)
+        adapters.install(["gemini"])
+        adapters.install(["gemini"])
+        adapters.uninstall(["gemini"])
+        self.assertEqual(path.read_text(), original)
+        self.assertFalse(adapters.backup_path(path).exists())
+
+    def test_uninstall_keeps_later_edits_and_the_backup(self):
+        path = self.home / ".gemini" / "settings.json"
+        path.parent.mkdir()
+        path.write_text('{"theme": "dark"}')
+        adapters.install(["gemini"])
+        data = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(data, theme="light")))
+        adapters.uninstall(["gemini"])
+        self.assertEqual(json.loads(path.read_text())["theme"], "light")
+        self.assertEqual(adapters.backup_path(path).read_text(), '{"theme": "dark"}')
+
+    def test_a_file_the_coach_already_changed_is_not_backed_up_as_the_original(self):
+        adapters.install(["cursor", "vscode"])
+        coachlib.set_mode("suggest")
+        coachlib.set_reminder("off")
+        adapters.install(["cursor", "vscode"])  # both files change again
+        self.assertEqual(list(self.home.rglob("*.agent-coach.bak")), [])
+        adapters.uninstall(["cursor", "vscode"])
+        self.assertFalse((self.home / ".copilot/copilot-instructions.md").exists())
+
+    def test_one_failing_tool_does_not_stop_the_others(self):
+        adapters.install(["cursor", "gemini"])
+        (self.home / ".cursor" / "hooks.json").write_text("{ // mine")
+        (self.home / ".gemini" / "settings.json").unlink()
+        lines = adapters.update()
+        self.assertTrue(any(line.startswith("✗ cursor") for line in lines), lines)
+        self.assertIn("✓ gemini", lines)
+        self.assertTrue(adapters.failed(lines))
+        self.assertIn("SessionStart", self.hooks(".gemini/settings.json"))
+        (self.home / ".cursor" / "hooks.json").write_text('{"hooks": []}')  # valid JSON, wrong layout
+        self.assertTrue(any(line.startswith("✗ cursor") for line in adapters.update()))
+
+    def test_claude_without_its_cli_is_not_reported_as_done(self):
+        with mock.patch.dict(os.environ, {"PATH": str(self.home / "no-bin")}):
+            lines = adapters.install(["claude"])
+            self.assertTrue(lines[0].startswith("! claude: "), lines)
+            self.assertIn("isn't installed yet", lines[0])
+            self.assertFalse(adapters.failed(lines))
+            record = self.home / ".claude" / "plugins" / "installed_plugins.json"
+            record.parent.mkdir(parents=True)
+            record.write_text(json.dumps({"plugins": {"agent-coach@agent-coach": [{"scope": "user"}]}}))
+            self.assertIn("wasn't refreshed", adapters.update()[0])
 
     def test_reminder_off_removes_only_our_per_prompt_hooks(self):
         (self.home / ".codex").mkdir()
@@ -244,10 +323,84 @@ class DetectTests(FakeHome):
         self.assertEqual(report.count(" not found "), len(adapters.ADAPTERS), report)
 
 
+@unittest.skipIf(os.name == "nt", "skills are copied and there is no launcher")
+class DoctorTests(FakeHome):
+    TOOLS = ["antigravity", "codex", "cursor", "gemini", "vscode"]
+
+    def marked(self, mark):
+        return [line for line in adapters.doctor() if line.startswith(mark)]
+
+    def test_a_fresh_install_has_no_problems(self):
+        adapters.install(self.TOOLS)
+        self.assertEqual(self.marked("✗"), [])
+        coachlib.set_reminder("off")
+        adapters.apply_reminder()
+        self.assertEqual(self.marked("✗"), [])  # a hook you turned off isn't missing
+
+    def test_it_finds_what_is_missing_or_out_of_date(self):
+        adapters.install(self.TOOLS)
+        (self.home / ".codex" / "hooks.json").unlink()
+        (self.home / ".cursor" / "hooks.json").write_text('{"hooks": {}}')
+        (self.home / ".copilot" / "skills" / "coach").unlink()
+        coachlib.set_mode("suggest")  # without refreshing the rules files
+        report = "\n".join(self.marked("✗"))
+        self.assertIn("✗ codex: can't read the hooks", report)
+        self.assertIn("✗ cursor: no current sessionStart hook", report)
+        self.assertIn("✗ vscode: no coach skill", report)
+        self.assertIn("✗ antigravity: the rules in", report)
+        self.assertNotIn("✗ gemini", report)
+        adapters.install(self.TOOLS)
+        self.assertEqual(self.marked("✗"), [])
+
+    def test_claude_plugin_missing_or_turned_off(self):
+        adapters.save_installed({"claude"})
+        self.assertEqual(self.marked("✗"), ["✗ claude: Claude Code doesn't list the plugin"])
+        folder = self.home / ".claude"
+        (folder / "plugins").mkdir(parents=True)
+        (folder / "plugins" / "installed_plugins.json").write_text(
+            json.dumps({"plugins": {"agent-coach@agent-coach": [{"scope": "user"}]}}))
+        self.assertEqual(self.marked("✗"), [])
+        (folder / "settings.json").write_text(json.dumps({"enabledPlugins": {"agent-coach@agent-coach": False}}))
+        self.assertEqual(self.marked("✗"), ["✗ claude: the plugin is turned off in Claude Code"])
+
+    def test_codex_hooks_waiting_for_trust(self):
+        adapters.install(["codex"])
+        self.assertIn("SessionStart, UserPromptSubmit", self.marked("!")[0])
+        path = self.home / ".codex" / "hooks.json"
+        (self.home / ".codex" / "config.toml").write_text(
+            "".join(f'[hooks.state."{path}:{event}:0:0"]\ntrusted_hash = "x"\n' for event in ("session_start", "user_prompt_submit")))
+        self.assertEqual(self.marked("!"), [])
+
+    def test_tools_installed_from_another_checkout(self):
+        adapters.installed_path().parent.mkdir(parents=True)
+        adapters.installed_path().write_text(json.dumps({"repo": "/elsewhere", "tools": ["claude"]}))
+        self.assertIn("/elsewhere", self.marked("✗")[0])
+
+
+class CommandLineTests(FakeHome):
+    def coach(self, *args):
+        env = dict(os.environ, HOME=str(self.home))
+        return subprocess.run([sys.executable, str(ROOT / "bin" / "coach"), *args], capture_output=True, text=True, env=env)
+
+    def test_a_mode_that_does_not_exist_is_an_error_not_a_crash(self):
+        for args in (("mode", "loud"), ("render", "loud")):
+            out = self.coach(*args)
+            self.assertEqual(out.returncode, 2, args)
+            self.assertIn("unknown mode 'loud'", out.stderr)
+            self.assertNotIn("Traceback", out.stderr)
+        self.assertIn("agent-coach mode: force", self.coach("mode").stdout)
+
+    def test_exit_code_says_whether_every_tool_worked(self):
+        self.assertEqual(self.coach("install", "cursor").returncode, 0)
+        self.assertEqual(self.coach("doctor").returncode, 0)
+        (self.home / ".cursor" / "hooks.json").write_text("{ // mine")
+        for args in (("install", "cursor"), ("finish-update",), ("doctor",)):
+            self.assertEqual(self.coach(*args).returncode, 1, args)
+
+
 @unittest.skipIf(os.name == "nt", "the launcher is a shell script")
 class LauncherTests(FakeHome):
     def run_launcher(self, *args):
-        import subprocess
         return subprocess.run([str(adapters.launcher_path()), *args], input='{"prompt": "coach status"}',
                               capture_output=True, text=True)
 

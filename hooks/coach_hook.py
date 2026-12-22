@@ -9,13 +9,11 @@ Usage: coach_hook.py <tool> <event>   (reads the hook's JSON input on stdin)
 """
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
-import adapters  # noqa: E402
-import coachlib  # noqa: E402
+import coachlib  # noqa: E402  (adapters and subprocess load only for a typed command: this runs on every prompt)
 
 
 def claude_style(prompt_event):
@@ -52,6 +50,10 @@ PASS_SWITCH_THROUGH = {"cursor"}
 
 def refresh_static_files():
     """Re-render the instruction files other tools read, from the checkout that installed them."""
+    import subprocess
+
+    import adapters
+
     repo = Path(adapters.load_installed().get("repo", ""))
     try:
         if repo == coachlib.REPO:
@@ -64,6 +66,10 @@ def refresh_static_files():
 
 def apply_reminder_elsewhere():
     """Add or remove the per-prompt hook entries of other tools, from the checkout that installed them."""
+    import subprocess
+
+    import adapters
+
     installed = adapters.load_installed()
     if not set(installed.get("tools", [])) & set(adapters.PROMPT_HOOK_TOOLS):
         return
@@ -78,6 +84,12 @@ def apply_reminder_elsewhere():
         pass
 
 
+def not_saved(fmt, tool, event, error):
+    """The setting couldn't be saved: let the command reach the model, which applies it for this session."""
+    note = f"[agent-coach] This setting couldn't be saved ({error.strerror}). Apply it for this session, and tell me."
+    return fmt(event) if tool in PASS_SWITCH_THROUGH else fmt(event, context=note)
+
+
 def handle(tool, event, payload):
     """Return the JSON to print, or None to add nothing."""
     fmt = FORMATTERS[tool]
@@ -88,7 +100,10 @@ def handle(tool, event, payload):
             return fmt(event) if tool in PASS_SWITCH_THROUGH else fmt(event, context=coachlib.audit_pointer())
         reminder = coachlib.parse_reminder(payload.get("prompt", ""))
         if reminder:
-            coachlib.set_reminder(reminder)
+            try:
+                coachlib.set_reminder(reminder)
+            except OSError as e:
+                return not_saved(fmt, tool, event, e)
             apply_reminder_elsewhere()
             if tool in PASS_SWITCH_THROUGH:
                 return fmt(event)
@@ -97,7 +112,10 @@ def handle(tool, event, payload):
         if command == "status":
             return fmt(event, block_reason=coachlib.status_line())
         if command:
-            coachlib.set_mode(command)
+            try:
+                coachlib.set_mode(command)
+            except OSError as e:
+                return not_saved(fmt, tool, event, e)
             refresh_static_files()
             if tool in PASS_SWITCH_THROUGH:
                 return fmt(event)

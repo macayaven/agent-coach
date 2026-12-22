@@ -32,7 +32,7 @@ class UpdateHandoffTests(unittest.TestCase):
             # v2 changes what the post-pull step prints.
             cli = upstream / "bin" / "coach"
             text = cli.read_text()
-            marker = '        adapters.update()\n        print(coachlib.status_line())\n'
+            marker = "        code = report(adapters.update())\n"
             self.assertIn(marker, text)
             cli.write_text(text.replace(marker, marker + '        print("ran-new-code")\n'))
             git(upstream, "commit", "-q", "-am", "v2")
@@ -43,6 +43,16 @@ class UpdateHandoffTests(unittest.TestCase):
                 capture_output=True, text=True, env=env,
             )
             self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("ran-new-code", run.stdout)
+
+            # A pull that fails still refreshes the tools, but the command reports the failure.
+            shutil.rmtree(upstream)
+            run = subprocess.run(
+                [sys.executable, str(tmp / "installed" / "bin" / "coach"), "update"],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(run.returncode, 1, run.stdout)
+            self.assertIn("couldn't pull", run.stderr)
             self.assertIn("ran-new-code", run.stdout)
 
 

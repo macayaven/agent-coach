@@ -9,7 +9,7 @@
   coach update                pull the latest techniques and refresh every tool
   coach render [MODE]         print the always-on instructions (for chat apps)
   coach pack                  build dist/agent-coach-skill.zip to upload to chat apps
-  coach doctor                show what is installed where, and the context cost
+  coach doctor                check what is installed where, and show the context cost
   coach audit [--json]        check your agent's setup against the techniques (edits nothing)
   coach memory ["HINT"]       tell the audit which memory tool to use (--save, --clear)
 """
@@ -23,15 +23,32 @@ import adapters  # noqa: E402
 import coachlib  # noqa: E402
 
 
+def report(lines):
+    """Print the result of a step over the tools. Exit code 1 if any tool failed."""
+    lines = list(lines)
+    for line in lines:
+        print(line)
+    return 1 if adapters.failed(lines) else 0
+
+
+def bad_mode(mode):
+    print(f"unknown mode {mode!r}; expected one of {', '.join(coachlib.MODES)}", file=sys.stderr)
+    return 2
+
+
 def main(argv):
     cmd = argv[0] if argv else "status"
     args = argv[1:]
-    if cmd in ("status",):
+    if cmd == "status" or argv == ["mode"]:
         print(coachlib.status_line())
-    elif cmd in ("force", "suggest", "off", "on") or cmd == "mode":
-        mode = coachlib.set_mode(args[0] if cmd == "mode" else cmd)
-        adapters.refresh()
+    elif cmd in ("force", "suggest", "off", "on", "mode"):
+        try:
+            mode = coachlib.set_mode(args[0] if cmd == "mode" else cmd)
+        except ValueError:
+            return bad_mode(args[0])
+        lines = adapters.refresh()
         print(f"agent-coach mode: {mode} (applies to new sessions; hook-based tools switch on the next prompt)")
+        return report(lines)
     elif cmd == "reminder":
         if not args:
             print(f"agent-coach per-prompt reminder: {coachlib.get_reminder()}")
@@ -41,36 +58,41 @@ def main(argv):
         except ValueError as e:
             print(e, file=sys.stderr)
             return 2
-        for line in adapters.apply_reminder():
-            print(line)
+        return report(adapters.apply_reminder())
     elif cmd == "install":
-        for line in adapters.install(args or None):
-            print(line)
+        return report(adapters.install(args or None))
     elif cmd == "uninstall":
-        for line in adapters.uninstall(args or None):
-            print(line)
+        return report(adapters.uninstall(args or None))
     elif cmd == "update":
+        pulled = True
         if (coachlib.REPO / ".git").exists():
             pull = subprocess.run(["git", "-C", str(coachlib.REPO), "pull", "--ff-only"], capture_output=True, text=True)
-            if pull.returncode != 0:
-                print(f"Couldn't pull the latest version, so refreshing from the local copy:\n  {pull.stderr.strip()}", file=sys.stderr)
+            pulled = pull.returncode == 0
+            if not pulled:
+                print(f"✗ couldn't pull the latest version, so refreshing from the local copy:\n  {pull.stderr.strip()}", file=sys.stderr)
+        else:
+            print("! this copy isn't a git checkout, so there was nothing to pull", file=sys.stderr)
         # The pull may have replaced this program's own files, so finish in a
         # fresh process that runs the new code instead of the old code in memory.
-        return subprocess.run([sys.executable, str(Path(__file__).resolve()), "finish-update"]).returncode
+        finish = subprocess.run([sys.executable, str(Path(__file__).resolve()), "finish-update"]).returncode
+        return finish if pulled else 1
     elif cmd == "finish-update":
-        adapters.update()
+        code = report(adapters.update())
+        print(f"Checkout: {coachlib.REPO}{adapters.version()}")
         print(coachlib.status_line())
+        return code
     elif cmd == "refresh":
-        adapters.refresh()
+        return report(adapters.refresh())
     elif cmd == "render":
         mode = args[0] if args else coachlib.get_mode()
+        if mode not in coachlib.MODES:
+            return bad_mode(mode)
         print(coachlib.render(mode) if mode != "off" else coachlib.render_off_stub())
     elif cmd == "pack":
         print(f"wrote {adapters.pack()}")
     elif cmd == "doctor":
         print(coachlib.status_line())
-        for line in adapters.doctor():
-            print(line)
+        return report(adapters.doctor())
     elif cmd == "audit":
         import audit  # only this command needs it, so the hooks stay fast
 
