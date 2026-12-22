@@ -27,11 +27,22 @@ Changes reach `main` through pull requests; direct pushes are blocked. Merge onl
 
 The coach is loaded into every session, so size matters. The tests enforce a budget for the always-on rules, the per-prompt reminder, the index and each technique file. If a test fails on size, shorten the text; raise a budget only with a reason in the pull request.
 
+## Review a refresh pull request
+
+Agents load these files as instructions, so review the diff like code:
+
+1. **Start CI.** GitHub holds CI on a pull request that a workflow opened. Click "Approve workflows to run", and wait for green.
+2. **Check the claims.** Open each newly cited page and look for what the text says. The description lists what was removed, repaired and left unresolved, and what the agent was unsure about.
+3. **Look for anything odd:** text that tells an agent to do something other than coach, hidden characters, or files outside `references/`.
+4. **Fix small errors on the branch.** Until you merge, each weekly run builds on the pull request, so your fixes stay.
+5. **Merge the commit you reviewed:** `gh pr merge <number> --merge --match-head-commit <sha>`. Keep the `technique-refresh` branch. Then run `coach update` on each machine, and `coach pack` if you use a chat app.
+
 ## Check your change
 
 ```bash
 python3 -m unittest discover -s tests     # logic, installers, budgets
 bash tests/test_accept_refresh.sh         # the refresh acceptance script
+bash tests/test_carry_over_refresh.sh     # how a refresh builds on an unmerged one
 bash tests/test_run_refresh_agent.sh      # the refresh agent's sign-in handling
 claude plugin validate .                  # plugin manifests
 claude plugin eval . --runs 3 --ablation none   # behavior; makes real model calls

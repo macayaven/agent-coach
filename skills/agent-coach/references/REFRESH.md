@@ -11,7 +11,7 @@ This is for the agent that refreshes the coach's techniques, normally the weekly
 
 ## Steps
 
-1. **Read everything.** Read `index.md`, `retired.md`, `sources.md` and every file in `techniques/`. Note the `reviewed:` date and each `verified:` date.
+1. **Read everything.** Read `index.md`, `retired.md`, `sources.md` and every file in `techniques/`. Note the `reviewed:` date and each `verified:` date. If the repository root has a `refresh-pending.md`, the last refresh's pull request hasn't been merged yet: these files already contain its changes, and that file is its description. Keep those changes unless a source you fetch now contradicts them.
 2. **Fetch the sources.** Fetch every page in `sources.md`, starting with the latest-model guides. Look for guidance that is new, changed or withdrawn: new workflows, modes and settings; features that were renamed, replaced or removed; models that a newer one has superseded; practices a lab now advises against.
 3. **Apply what you found.**
    - **Revise** a technique when its guidance changed. Edit its file, update its sources, and set its `verified:` date to today. Update its line in `index.md` if the "When" or the redo skeleton changed.
@@ -37,6 +37,8 @@ This is for the agent that refreshes the coach's techniques, normally the weekly
    - the whole-catalogue check: what you repaired, with sources, and anything unresolved
    - anything you were unsure about, for the human reviewer
    - sources that failed to load
+
+   If there was a `refresh-pending.md`, describe its changes too, because your summary replaces it: carry over its bullets that still hold, and drop what this run undid or settled.
 
 You can't run commands. The workflow runs the tests after you finish and rejects the refresh if they fail, so check the budgets in step 6 yourself.
 

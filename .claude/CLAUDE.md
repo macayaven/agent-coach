@@ -5,7 +5,7 @@
 Commands:
 - All unit tests: `python3 -m unittest discover -s tests`
 - One test: `python3 -m unittest tests.test_audit.RepoTests.test_a4_quiet_without_tests`
-- Refresh scripts: `bash tests/test_accept_refresh.sh` and `bash tests/test_run_refresh_agent.sh`
+- Refresh scripts: `for t in tests/test_*.sh; do bash "$t"; done`
 - Plugin manifests: `claude plugin validate .`
 - Behavioral evals make real model calls, so ask first: `claude plugin eval . --runs 3 --ablation none` (add `--case 'audit-*' --allow-tools Bash` for the audit cases)
 
