@@ -374,12 +374,18 @@ class YourOwnFilesTests(FakeHome):
         adapters.install(["cursor"])
         path = self.home / ".cursor" / "hooks.json"
         data = json.loads(path.read_text())
-        mine = "mine.sh; " + adapters.hook_command("cursor", "prompt")
-        data["hooks"]["beforeSubmitPrompt"] = [{"command": mine}]
-        path.write_text(json.dumps(data))
-        adapters.install(["cursor"])
-        adapters.uninstall(["cursor"])
-        self.assertEqual(json.loads(path.read_text())["hooks"], {"beforeSubmitPrompt": [{"command": mine}]})
+        for wrapper in ("mine.sh; ", '"/me/log.sh" '):
+            mine = wrapper + adapters.hook_command("cursor", "prompt")
+            data["hooks"]["beforeSubmitPrompt"] = [{"command": mine}]
+            path.write_text(json.dumps(data))
+            adapters.install(["cursor"])
+            adapters.uninstall(["cursor"])
+            self.assertEqual(json.loads(path.read_text())["hooks"], {"beforeSubmitPrompt": [{"command": mine}]})
+
+    def test_every_command_the_coach_has_written_is_ours(self):
+        for command in ('"/h/.agent-coach/bin/coach-hook" codex prompt', '"/usr/bin/python3" "/r/hooks/coach_hook.py" cursor session-start',
+                        '"C:\\Py\\python.exe" "C:\\r\\hooks\\coach_hook.py" gemini prompt', adapters.hook_command("codex", "prompt")):
+            self.assertTrue(adapters.is_ours({"command": command}), command)
 
     def test_a_later_edit_from_1_to_true_is_kept(self):
         path = self.write(".gemini/settings.json", '{"x": 1}')
@@ -680,13 +686,17 @@ class CommandLineTests(FakeHome):
     def test_folders_it_cannot_write_to_are_reported(self):
         locked = self.home / ".local"
         locked.mkdir()
-        locked.chmod(0o500)
-        try:
-            out = self.coach("install", "cursor")
-        finally:
-            locked.chmod(0o700)
-        self.assertIn("✓ cursor", out.stdout)
-        self.assertNotIn("Traceback", out.stderr)
+        for mode in (0o500, 0o000):  # can't write to it, can't even look inside
+            adapters.save_installed([])
+            locked.chmod(mode)
+            try:
+                out = self.coach("install", "cursor")
+            finally:
+                locked.chmod(0o700)
+            self.assertIn("✓ cursor", out.stdout)
+            self.assertIn("couldn't link `coach`", out.stdout)
+            self.assertNotIn("Traceback", out.stderr)
+            self.assertEqual(adapters.load_installed()["tools"], ["cursor"])
         skills = self.home / ".agents" / "skills"
         skills.chmod(0o500)
         try:
