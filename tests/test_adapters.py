@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ class FakeHome(unittest.TestCase):
         for patcher in (mock.patch.object(adapters, "HOME", self.home), mock.patch.dict(os.environ, env)):
             patcher.start()
             self.addCleanup(patcher.stop)
-        for key in ("AGENT_COACH_MODE", "EVAL_AGENT_COACH_MODE", "AGENT_COACH_REMINDER", "EVAL_AGENT_COACH_REMINDER"):
+        for key in ("CLAUDE_CONFIG_DIR", "AGENT_COACH_MODE", "EVAL_AGENT_COACH_MODE", "AGENT_COACH_REMINDER", "EVAL_AGENT_COACH_REMINDER"):
             os.environ.pop(key, None)
         self.addCleanup(self.tmp.cleanup)
 
@@ -217,6 +218,15 @@ class InstallTests(FakeHome):
         self.assertEqual(path.read_text(), original)
         self.assertFalse(adapters.backup_path(path).exists())
 
+    def test_uninstall_puts_back_a_file_that_was_empty(self):
+        for text in ("{}", "", '{"version": 1, "hooks": {}}'):
+            path = self.home / ".cursor" / "hooks.json"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text)
+            adapters.install(["cursor"])
+            adapters.uninstall(["cursor"])
+            self.assertEqual(path.read_text(), text)
+
     def test_uninstall_keeps_later_edits_and_the_backup(self):
         path = self.home / ".gemini" / "settings.json"
         path.parent.mkdir()
@@ -323,6 +333,126 @@ class DetectTests(FakeHome):
         self.assertEqual(report.count(" not found "), len(adapters.ADAPTERS), report)
 
 
+class YourOwnFilesTests(FakeHome):
+    """Whatever you put in or beside the files the coach edits is yours and has to survive."""
+
+    def write(self, rel, content):
+        path = self.home / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        return path
+
+    def commands(self, rel):
+        return re.findall(r'"command": "((?:[^"\\\\]|\\\\.)*)"', self.read(rel))
+
+    def test_a_hook_added_inside_our_group_stays(self):
+        adapters.install(["codex"])
+        path = self.home / ".codex" / "hooks.json"
+        data = json.loads(path.read_text())
+        for event in ("SessionStart", "UserPromptSubmit"):
+            data["hooks"][event][0]["hooks"].append({"type": "command", "command": "mine.sh"})
+        path.write_text(json.dumps(data))
+        adapters.install(["codex"])
+        coachlib.set_reminder("off")
+        adapters.apply_reminder()
+        self.assertEqual(self.commands(".codex/hooks.json").count("mine.sh"), 2)
+        adapters.uninstall(["codex"])
+        self.assertEqual(self.commands(".codex/hooks.json"), ["mine.sh", "mine.sh"])
+
+    def test_a_hook_with_a_similar_name_is_not_ours(self):
+        for name in ("my-coach-hook.sh", "/x/coach-hook-notes prompt", "/x/my_coach_hook.py"):
+            self.write(".cursor/hooks.json", json.dumps({"version": 1, "hooks": {"sessionStart": [{"command": name}]}}))
+            adapters.install(["cursor"])
+            self.assertIn(name, self.commands(".cursor/hooks.json"))
+            adapters.uninstall(["cursor"])
+            self.assertEqual(self.commands(".cursor/hooks.json"), [name])
+
+    def test_a_file_with_your_content_is_backed_up_even_if_we_are_in_it(self):
+        adapters.install(["codex"])
+        path = self.home / ".codex" / "hooks.json"
+        data = json.loads(path.read_text())
+        data["mine"] = 1
+        path.write_text(json.dumps(data))
+        coachlib.set_reminder("off")
+        adapters.apply_reminder()
+        self.assertEqual(json.loads(adapters.backup_path(path).read_text())["mine"], 1)
+        adapters.uninstall(["codex"])
+        self.assertEqual(json.loads(path.read_text())["mine"], 1)
+        self.assertFalse(adapters.backup_path(path).exists())  # it held nothing more than the file does
+
+    def test_a_damaged_block_is_refused(self):
+        adapters.install(["vscode"])
+        path = self.home / ".copilot" / "copilot-instructions.md"
+        damaged = path.read_text().replace(adapters.END, "") + "my text\n"
+        path.write_text(damaged)
+        for step in (adapters.install, adapters.uninstall):
+            lines = step(["vscode"])
+            self.assertTrue(lines[0].startswith("✗ vscode"), lines)
+            self.assertEqual(path.read_text(), damaged)
+
+    def test_odd_layouts_are_refused_untouched(self):
+        for text in ('{"hooks": {"sessionStart": {"command": "mine.sh"}}}', '{"hooks": {"sessionStart": "mine.sh"}}',
+                     '{"hooks": []}', '[]'):
+            path = self.write(".cursor/hooks.json", text)
+            self.assertTrue(adapters.install(["cursor"])[0].startswith("✗ cursor"), text)
+            self.assertEqual(path.read_text(), text)
+
+    @unittest.skipIf(os.name == "nt", "needs symlinks")
+    def test_links_and_commands_that_are_yours_are_left_alone(self):
+        mine = self.write("dotfiles/skills/coach/SKILL.md", "mine").parent
+        link = self.home / ".agents" / "skills" / "coach"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(mine)
+        cli = self.home / ".local" / "bin" / "coach"
+        cli.parent.mkdir(parents=True)
+        cli.symlink_to(self.write("dotfiles/bin/coach", "#!/bin/sh\n"))
+        toml = self.write(".gemini/commands/coach.toml", 'description = "my trainer"\n')
+        lines = adapters.install(["cursor", "gemini", "antigravity"])
+        self.assertTrue(lines[0].startswith("✗ cursor"), lines)
+        self.assertTrue(any(line.startswith("!") and str(cli) in line for line in lines), lines)
+        self.assertFalse((self.home / ".cursor" / "hooks.json").exists())  # refused before adding a hook
+        link.unlink()
+        lines = adapters.install(["gemini"])
+        self.assertTrue(any("your own command" in line for line in lines), lines)
+        link.unlink()
+        link.symlink_to(mine)
+        adapters.uninstall()
+        self.assertEqual(os.readlink(link), str(mine))
+        self.assertEqual(toml.read_text(), 'description = "my trainer"\n')
+        self.assertEqual(cli.read_text(), "#!/bin/sh\n")
+
+    @unittest.skipIf(os.name == "nt", "needs symlinks")
+    def test_links_left_by_a_moved_checkout_are_replaced(self):
+        link = self.home / ".agents" / "skills" / "coach"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(self.home / "old-place" / "skills" / "coach")
+        self.assertEqual(adapters.install(["cursor"])[0], "✓ cursor")
+        self.assertEqual(os.readlink(link), str(adapters.REPO / "skills" / "coach"))
+
+    def test_windows_line_endings_come_back(self):
+        settings = b'{\r\n  "theme": "dark"\r\n}\r\n'
+        rules = b"# Mine\r\n\r\nUse tabs.\r\n"
+        self.write(".gemini/settings.json", settings)
+        self.write(".copilot/copilot-instructions.md", rules)
+        adapters.install(["gemini", "vscode"])
+        self.assertIn(b"# Mine\r\n\r\nUse tabs.", (self.home / ".copilot/copilot-instructions.md").read_bytes())
+        adapters.uninstall(["gemini", "vscode"])
+        self.assertEqual((self.home / ".gemini/settings.json").read_bytes(), settings)
+        self.assertEqual((self.home / ".copilot/copilot-instructions.md").read_bytes(), rules)
+
+    def test_a_file_that_is_not_utf_8_fails_only_its_own_tool(self):
+        latin = "# Año\n".encode("latin-1")
+        self.write(".codex/AGENTS.md", latin)
+        self.write(".copilot/copilot-instructions.md", latin)
+        lines = adapters.install(["cursor", "codex", "gemini", "vscode"])
+        self.assertEqual([line.split(":")[0] for line in lines if line[0] in "✓✗"],
+                         ["✓ cursor", "✗ codex", "✓ gemini", "✗ vscode"])
+        self.assertEqual(adapters.load_installed()["tools"], ["cursor", "gemini"])
+        adapters.save_installed({"vscode"})
+        self.assertTrue(any(line.startswith("✗ vscode") for line in adapters.doctor()))
+        self.assertEqual((self.home / ".copilot/copilot-instructions.md").read_bytes(), latin)
+
+
 @unittest.skipIf(os.name == "nt", "skills are copied and there is no launcher")
 class DoctorTests(FakeHome):
     TOOLS = ["antigravity", "codex", "cursor", "gemini", "vscode"]
@@ -363,6 +493,38 @@ class DoctorTests(FakeHome):
         (folder / "settings.json").write_text(json.dumps({"enabledPlugins": {"agent-coach@agent-coach": False}}))
         self.assertEqual(self.marked("✗"), ["✗ claude: the plugin is turned off in Claude Code"])
 
+    def test_claude_config_folder_can_be_elsewhere(self):
+        folder = self.home / "elsewhere"
+        (folder / "plugins").mkdir(parents=True)
+        (folder / "plugins" / "installed_plugins.json").write_text(
+            json.dumps({"plugins": {"agent-coach@agent-coach": [{"scope": "user"}]}}))
+        adapters.save_installed({"claude"})
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(folder)}):
+            self.assertEqual(self.marked("✗"), [])
+
+    def test_uninstalling_claude_without_its_cli_says_it_is_still_there(self):
+        record = self.home / ".claude" / "plugins" / "installed_plugins.json"
+        record.parent.mkdir(parents=True)
+        record.write_text(json.dumps({"plugins": {"agent-coach@agent-coach": [{"scope": "user"}]}}))
+        adapters.save_installed({"claude"})
+        with mock.patch.dict(os.environ, {"PATH": str(self.home / "no-bin")}):
+            self.assertIn("/plugin uninstall", adapters.uninstall(["claude"])[0])
+            self.assertEqual(adapters.load_installed()["tools"], ["claude"])
+            record.write_text("{}")
+            self.assertEqual(adapters.uninstall(["claude"]), ["✓ removed claude"])
+
+    def test_rules_are_not_out_of_date_just_because_the_techniques_are_old(self):
+        adapters.install(["antigravity"])
+        with mock.patch.object(coachlib, "is_stale", lambda reviewed, today=None: today is None):
+            self.assertIn("last reviewed over", adapters.instructions())
+            self.assertEqual(self.marked("✗"), [])
+
+    def test_update_records_where_the_checkout_is_now(self):
+        adapters.install(["cursor"])
+        adapters.installed_path().write_text(json.dumps({"repo": "/elsewhere", "tools": ["cursor"]}))
+        adapters.update()
+        self.assertEqual(self.marked("✗"), [])
+
     def test_codex_hooks_waiting_for_trust(self):
         adapters.install(["codex"])
         self.assertIn("SessionStart, UserPromptSubmit", self.marked("!")[0])
@@ -396,6 +558,28 @@ class CommandLineTests(FakeHome):
         (self.home / ".cursor" / "hooks.json").write_text("{ // mine")
         for args in (("install", "cursor"), ("finish-update",), ("doctor",)):
             self.assertEqual(self.coach(*args).returncode, 1, args)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs POSIX permissions as non-root")
+    def test_folders_it_cannot_write_to_are_reported(self):
+        locked = self.home / ".local"
+        locked.mkdir()
+        locked.chmod(0o500)
+        try:
+            out = self.coach("install", "cursor")
+        finally:
+            locked.chmod(0o700)
+        self.assertIn("✓ cursor", out.stdout)
+        self.assertNotIn("Traceback", out.stderr)
+        skills = self.home / ".agents" / "skills"
+        skills.chmod(0o500)
+        try:
+            out = self.coach("uninstall", "cursor")
+        finally:
+            skills.chmod(0o700)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("✓ removed cursor", out.stdout)
+        self.assertNotIn("Traceback", out.stderr)
+        self.assertEqual(adapters.load_installed()["tools"], [])
 
 
 @unittest.skipIf(os.name == "nt", "the launcher is a shell script")

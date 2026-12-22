@@ -32,6 +32,10 @@ def codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME") or HOME / ".codex")
 
 
+def claude_home() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
+
+
 def launcher_path() -> Path:
     return coachlib.state_dir().parent / "bin" / "coach-hook"
 
@@ -66,12 +70,22 @@ def write_launcher():
     path.chmod(0o755)
 
 
+# `"<...>/bin/coach-hook" codex prompt`, or `"<python>" "<...>/hooks/coach_hook.py" codex prompt`
+OUR_COMMAND = re.compile(r'[/\\](?:coach-hook|coach_hook\.py)"? (?:claude|codex|gemini|cursor) (?:session-start|prompt)$')
+
+
 def is_ours(handler) -> bool:
-    return has_our_hook(json.dumps(handler))
+    """Whether a hook handler is one the coach wrote."""
+    command = handler.get("command") if isinstance(handler, dict) else None
+    return isinstance(command, str) and bool(OUR_COMMAND.search(command))
 
 
-def has_our_hook(text: str) -> bool:
-    return "coach_hook.py" in text or "coach-hook" in text
+def is_our_link(link: Path, *tail) -> bool:
+    """Whether a link points at this file or folder in a coach checkout, or where one used to be."""
+    target = Path(os.path.join(link.parent, os.readlink(link)))
+    if target.parts[-len(tail):] != tail:
+        return False
+    return not os.path.exists(target) or os.path.exists(target.parents[len(tail) - 1] / "hooks" / "coach_hook.py")
 
 
 class ByHand(Exception):
@@ -85,24 +99,56 @@ def backup_path(path: Path) -> Path:
     return path.with_name(path.name + ".agent-coach.bak")
 
 
+def read_text(path: Path) -> str:
+    """A file's text with its line endings as they are, so it can be put back exactly."""
+    return path.read_bytes().decode("utf-8")
+
+
 def write_text(path: Path, new: str, keep_backup: bool = True):
-    """Write a file if its content changed. The first change to a file that isn't
-    ours keeps a copy of the original beside it."""
-    old = path.read_text(encoding="utf-8") if path.exists() else None
+    """Write a file if its content changed. The first change to a file with anything
+    of yours in it keeps a copy beside it."""
+    old = read_text(path) if path.exists() else None
     if new == old:
         return
-    touched = old is not None and (BEGIN in old or has_our_hook(old))  # so it's no longer the original
-    if keep_backup and old is not None and not touched and not backup_path(path).exists():
+    if keep_backup and old is not None and not only_ours(old) and not backup_path(path).exists():
         shutil.copy2(path, backup_path(path))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(new, encoding="utf-8")
+    path.write_bytes(new.encode("utf-8"))
+
+
+def only_ours(text: str) -> bool:
+    """Whether a file holds nothing but what the coach put there."""
+    if BEGIN in text:
+        return text.count(BEGIN) == text.count(END) == 1 and not without_block(text)
+    try:
+        data = json.loads(text)
+        return strip_hooks(data) != data and not without_shell(strip_hooks(data))
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def split_block(path: Path, text: str):
+    """The text before and after our block, or None when there's no block."""
+    if BEGIN not in text and END not in text:
+        return None
+    if text.count(BEGIN) != 1 or text.count(END) != 1 or text.index(END) < text.index(BEGIN):
+        # Guessing where the block ends could take your text with it.
+        raise RuntimeError(f"the agent-coach block in {path} is damaged; delete its lines by hand, then run this again")
+    return text[: text.index(BEGIN)], text[text.index(END) + len(END) :]
+
+
+def without_block(text: str) -> str:
+    before, after = text[: text.index(BEGIN)], text[text.index(END) + len(END) :]
+    kept = (before.rstrip() + "\n" + after.lstrip()).strip()
+    return kept + "\n" if kept else ""
 
 
 def write_block(path: Path, body: str):
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    text = read_text(path) if path.exists() else ""
     block = f"{BEGIN}\n{body.rstrip()}\n{END}"
-    if BEGIN in text and END in text:
-        new = text[: text.index(BEGIN)] + block + text[text.index(END) + len(END) :]
+    around = split_block(path, text)
+    if around:
+        new = around[0] + block + around[1]
     else:
         new = (text.rstrip() + "\n\n" if text.strip() else "") + block + "\n"
     write_text(path, new)
@@ -113,12 +159,11 @@ def remove_block(path: Path):
     was before the coach touched it when the saved original still matches."""
     bak = backup_path(path)
     if path.exists():
-        text = path.read_text(encoding="utf-8")
-        if BEGIN in text and END in text:
-            new = (text[: text.index(BEGIN)].rstrip() + "\n" + text[text.index(END) + len(END) :].lstrip()).strip()
-            new = new + "\n" if new else ""
+        text = read_text(path)
+        if split_block(path, text):
+            new = without_block(text)
             if bak.exists():
-                original = bak.read_text(encoding="utf-8")
+                original = read_text(bak)
                 if original.strip() == new.strip():
                     new = original
             elif not new and not path.is_symlink():
@@ -126,7 +171,7 @@ def remove_block(path: Path):
                 return
             write_text(path, new, keep_backup=False)
     if bak.exists() and path.exists():
-        saved, current = bak.read_text(encoding="utf-8"), path.read_text(encoding="utf-8")
+        saved, current = read_text(bak), read_text(path)
         if saved == current or BEGIN in saved:  # nothing left worth keeping
             bak.unlink()
 
@@ -138,7 +183,7 @@ def write_own_file(path: Path, content: str):
 
 def edit_json(path: Path, change):
     """Apply change(data) to a JSON file, refusing to touch files we can't parse."""
-    raw = path.read_text(encoding="utf-8") if path.exists() else ""
+    raw = read_text(path) if path.exists() else ""
     try:
         data = json.loads(raw) if raw.strip() else {}
     except ValueError as e:
@@ -148,6 +193,20 @@ def edit_json(path: Path, change):
     except (AttributeError, TypeError) as e:
         raise RuntimeError(f"{path} isn't laid out as expected ({e}); add the hook by hand (see README)")
     write_text(path, json.dumps(data, indent=2) + "\n")
+
+
+def strip_hooks(data: dict) -> dict:
+    """A copy of a settings file's data without our hooks."""
+    data = json.loads(json.dumps(data))
+    hooks = data.get("hooks", {})
+    for event in list(hooks):
+        set_hook(hooks, event, None)
+    return data
+
+
+def without_shell(data: dict) -> dict:
+    """The data without the empty structure we add around our hooks."""
+    return {k: v for k, v in data.items() if (k, v) not in (("hooks", {}), ("version", 1))}
 
 
 def remove_hooks(path: Path, events):
@@ -160,24 +219,24 @@ def remove_hooks(path: Path, events):
         for event in events:
             set_hook(d.get("hooks", {}), event, None)
 
-    def without_our_scaffold(d):
-        return {k: v for k, v in d.items() if (k, v) not in (("hooks", {}), ("version", 1))}
-
     edit_json(path, change)
-    left = without_our_scaffold(json.loads(path.read_text(encoding="utf-8")))
+    left = without_shell(json.loads(read_text(path)))
     bak = backup_path(path)
     if not bak.exists():
         if not left and not path.is_symlink():
             path.unlink()
         return
-    original = bak.read_text(encoding="utf-8")
+    original = read_text(bak)
     try:
-        same = without_our_scaffold(json.loads(original) if original.strip() else {}) == left
-    except (ValueError, AttributeError):
-        same = False
-    if same:
+        data = json.loads(original) if original.strip() else {}
+        stripped = strip_hooks(data)
+    except (ValueError, AttributeError, TypeError):
+        return  # the backup isn't something we can compare, so keep both
+    if without_shell(stripped) != left:
+        return  # you changed the file since, so keep both
+    if stripped == data:  # a true original, from before our hooks
         write_text(path, original, keep_backup=False)
-        bak.unlink()
+    bak.unlink()
 
 
 def wants_hook(arg: str) -> bool:
@@ -187,32 +246,51 @@ def wants_hook(arg: str) -> bool:
 
 def set_hook(hooks: dict, event: str, ours):
     """Put our entry for `event` in {event: [entry, ...]} hooks, or take it out if `ours` is None.
-    It keeps its place in the list: Codex ties its trust in a hook to the hook's position."""
-    entries = []
+    An entry is a handler (Cursor) or a group, {"hooks": [handler, ...]}, which may hold yours too.
+    Ours keeps its place: Codex ties its trust in a hook to the hook's position."""
+    if not isinstance(hooks, dict) or not isinstance(hooks.get(event, []), list):
+        raise TypeError(f"{event} hooks aren't a list")
+    entries, new = [], ours
     for entry in hooks.get(event, []):
-        if not is_ours(entry):
+        group = entry.get("hooks") if isinstance(entry, dict) else None
+        if is_ours(entry):
+            entries += [new] if new is not None else []
+            new = None
+        elif isinstance(group, list) and any(map(is_ours, group)):
+            kept = []
+            for handler in group:
+                if not is_ours(handler):
+                    kept.append(handler)
+                elif new is not None:
+                    kept += new["hooks"]
+                    new = None
+            entries += [dict(entry, hooks=kept)] if kept else []
+        else:
             entries.append(entry)
-        elif ours is not None:
-            entries.append(ours)
-            ours = None
-    if ours is not None:
-        entries.append(ours)
+    if new is not None:
+        entries.append(new)
     if entries:
         hooks[event] = entries
     else:
         hooks.pop(event, None)
 
 
+def is_our_skill(dst: Path) -> bool:
+    return is_our_link(dst, "skills", dst.name) if dst.is_symlink() else (dst / COPY_MARKER).exists()
+
+
 def install_skills(dest: Path):
     """Symlink the skills so `coach update` reaches every tool; copy where symlinks fail."""
     dest.mkdir(parents=True, exist_ok=True)
+    for name in SKILL_NAMES:  # check them all before changing any
+        dst = dest / name
+        if not is_our_skill(dst) and (dst.is_symlink() or dst.exists()):
+            raise RuntimeError(f"{dst} already exists and isn't ours; remove or rename it first")
     for name in SKILL_NAMES:
         src, dst = REPO / "skills" / name, dest / name
         if dst.is_symlink():
             dst.unlink()
         elif dst.exists():
-            if not (dst / COPY_MARKER).exists():
-                raise RuntimeError(f"{dst} already exists and isn't ours; remove or rename it first")
             shutil.rmtree(dst)
         try:
             dst.symlink_to(src, target_is_directory=True)
@@ -224,16 +302,18 @@ def install_skills(dest: Path):
 def remove_skills(dest: Path):
     for name in SKILL_NAMES:
         dst = dest / name
+        if not is_our_skill(dst):
+            continue
         if dst.is_symlink():
             dst.unlink()
-        elif (dst / COPY_MARKER).exists():
+        else:
             shutil.rmtree(dst)
 
 
 def hook_problems(path: Path, wanted):
     """What `coach doctor` finds wrong with the hooks in a settings file; wanted is (event, command) pairs."""
     try:
-        hooks = json.loads(path.read_text(encoding="utf-8")).get("hooks", {})
+        hooks = json.loads(read_text(path)).get("hooks", {})
         missing = [event for event, command in wanted if json.dumps(command) not in json.dumps(hooks.get(event, []))]
     except (OSError, ValueError, AttributeError) as e:
         return [f"can't read the hooks in {path} ({e.__class__.__name__})"]
@@ -249,15 +329,17 @@ def skill_problems(dest: Path):
 
 def rules_problems(path: Path):
     try:
-        current = instructions().rstrip() in path.read_text(encoding="utf-8")
-    except OSError:
-        return [f"no rules in {path}"]
+        text = read_text(path)
+    except (OSError, ValueError) as e:
+        return [f"can't read the rules in {path} ({e.__class__.__name__})"]
+    # Old techniques add a line to the rules. `coach status` reports that, so it's no fault here.
+    current = any(instructions(day).rstrip() in text for day in (None, coachlib.techniques_reviewed()))
     return [] if current else [f"the rules in {path} are out of date"]
 
 
-def instructions() -> str:
+def instructions(today=None) -> str:
     mode = coachlib.get_mode()
-    return coachlib.render(mode) if mode != "off" else coachlib.render_off_stub()
+    return coachlib.render(mode, today) if mode != "off" else coachlib.render_off_stub()
 
 
 def run(cmd):
@@ -285,7 +367,7 @@ class Claude:
     def listed(self) -> bool:
         """Whether Claude Code has the plugin, going by its own record."""
         try:
-            data = json.loads((HOME / ".claude" / "plugins" / "installed_plugins.json").read_text(encoding="utf-8"))
+            data = json.loads(read_text(claude_home() / "plugins" / "installed_plugins.json"))
             return bool(data["plugins"].get(self.PLUGIN))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return False
@@ -298,7 +380,7 @@ class Claude:
                       f"In Claude Code, run: /plugin marketplace add {REPO}  then  /plugin install {self.PLUGIN}")
 
     def detect(self):
-        return shutil.which("claude") is not None or os.path.exists(HOME / ".claude")
+        return shutil.which("claude") is not None or os.path.exists(claude_home())
 
     def install(self):
         if not shutil.which("claude"):
@@ -311,6 +393,9 @@ class Claude:
         if shutil.which("claude"):
             run(["claude", "plugin", "uninstall", self.PLUGIN])
             run(["claude", "plugin", "marketplace", "remove", "agent-coach"])
+        elif self.listed():
+            raise ByHand("`claude` isn't on PATH, so the plugin is still there. "
+                         f"In Claude Code, run: /plugin uninstall {self.PLUGIN}")
 
     def render(self):
         pass  # the plugin's hooks read the mode on every prompt
@@ -325,7 +410,7 @@ class Claude:
         if not self.listed():
             return ["Claude Code doesn't list the plugin"]
         try:
-            settings = json.loads((HOME / ".claude" / "settings.json").read_text(encoding="utf-8"))
+            settings = json.loads(read_text(claude_home() / "settings.json"))
             on = settings["enabledPlugins"].get(self.PLUGIN) is not False
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             on = True  # nothing says it's off
@@ -364,8 +449,8 @@ class Codex:
 
     def install(self):
         self.remove_old_block()
+        install_skills(HOME / ".agents" / "skills")  # first: it can refuse, and then no hook should be live
         changed = self.set_hooks()
-        install_skills(HOME / ".agents" / "skills")
         return ["In Codex, run /hooks and trust the agent-coach hooks (Codex asks again whenever they change)."] if changed else []
 
     def uninstall(self):
@@ -389,11 +474,12 @@ class Codex:
         """Hooks Codex has no trust entry for: it skips those. Codex records trust in config.toml
         by file, event and position; the format isn't documented, so this is only a hint."""
         try:
-            hooks = json.loads(self.hooks_file().read_text(encoding="utf-8"))["hooks"]
+            hooks = json.loads(read_text(self.hooks_file()))["hooks"]
             config = codex_home() / "config.toml"
-            trusted = config.read_text(encoding="utf-8") if config.exists() else ""
-            waiting = [event for event, _ in self.EVENTS for i, group in enumerate(hooks.get(event, [])) if is_ours(group)
-                       and f':{re.sub("(?<!^)(?=[A-Z])", "_", event).lower()}:{i}:0"]' not in trusted]
+            trusted = read_text(config) if config.exists() else ""
+            waiting = [event for event, _ in self.EVENTS for i, group in enumerate(hooks.get(event, []))
+                       for j, handler in enumerate(group["hooks"]) if is_ours(handler)
+                       and f':{re.sub("(?<!^)(?=[A-Z])", "_", event).lower()}:{i}:{j}"]' not in trusted]
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return []
         return [f"Codex has no record that you trust its hooks ({', '.join(waiting)}): run /hooks in Codex"] if waiting else []
@@ -422,16 +508,24 @@ class Gemini:
 
     def install(self):
         remove_block(HOME / ".gemini" / "GEMINI.md")  # earlier versions wrote the rules here
-        self.set_hooks()
         install_skills(HOME / ".agents" / "skills")
-        write_own_file(HOME / ".gemini" / "commands" / "coach.toml",
-                       (REPO / "adapters" / "gemini" / "coach.toml").read_text())
+        self.set_hooks()
+        if self.command_file().exists() and not self.owns_command():
+            return [f"{self.command_file()} is your own command, so /coach wasn't added. Type `coach <mode>` instead."]
+        write_own_file(self.command_file(), read_text(REPO / "adapters" / "gemini" / "coach.toml"))
         return []
+
+    def command_file(self) -> Path:
+        return HOME / ".gemini" / "commands" / "coach.toml"
+
+    def owns_command(self) -> bool:
+        return self.command_file().exists() and b"agent-coach" in self.command_file().read_bytes()
 
     def uninstall(self):
         remove_block(HOME / ".gemini" / "GEMINI.md")
         remove_hooks(self.hooks_file(), [event for event, _ in self.EVENTS])
-        (HOME / ".gemini" / "commands" / "coach.toml").unlink(missing_ok=True)
+        if self.owns_command():
+            self.command_file().unlink()
 
     def apply_reminder(self):
         self.set_hooks()
@@ -505,8 +599,8 @@ class Cursor:
         self.set_hooks()
 
     def install(self):
-        self.set_hooks()
         install_skills(HOME / ".agents" / "skills")
+        self.set_hooks()
         return ["If coaching doesn't show up in Cursor, paste `coach render` into Customize > Rules > User Rules."]
 
     def uninstall(self):
@@ -599,15 +693,15 @@ def pick(names, default):
 
 def each(names, step):
     """Run step(adapter) for each tool; one that fails doesn't stop the others.
-    Yields (name, done, lines): ✓ worked, ! needs the user, ✗ failed."""
+    Yields (name, mark, lines): ✓ worked, ! needs the user, ✗ failed."""
     for name in names:
         try:
             notes = step(ADAPTERS[name]) or []
-            yield name, True, [f"✓ {name}"] + [f"    {n}" for n in notes]
+            yield name, "✓", [f"✓ {name}"] + [f"    {n}" for n in notes]
         except ByHand as e:
-            yield name, True, [f"! {name}: {e}"]
-        except (RuntimeError, OSError) as e:
-            yield name, False, [f"✗ {name}: {e}"]
+            yield name, "!", [f"! {name}: {e}"]
+        except (RuntimeError, OSError, ValueError) as e:  # ValueError: a file that isn't UTF-8
+            yield name, "✗", [f"✗ {name}: {e}"]
 
 
 def failed(lines) -> bool:
@@ -621,8 +715,8 @@ def install(names=None):
     write_launcher()
     done = set(load_installed()["tools"])
     lines = []
-    for name, ok, report in each(names, lambda a: a.install()):
-        if ok:
+    for name, mark, report in each(names, lambda a: a.install()):
+        if mark != "✗":
             done.add(name)
         lines += report
     save_installed(done)
@@ -635,18 +729,19 @@ def uninstall(names=None):
     done = set(load_installed()["tools"])
     names = pick(names, sorted(done))
     lines = []
-    for name in names:
-        try:
-            ADAPTERS[name].uninstall()
+    for name, mark, report in each(names, lambda a: a.uninstall()):
+        if mark == "✓":
             done.discard(name)
-            lines.append(f"✓ removed {name}")
-        except (RuntimeError, OSError) as e:
-            lines.append(f"✗ {name}: {e}")
-    if not done & SHARED_SKILL_USERS:
-        remove_skills(HOME / ".agents" / "skills")
-    if not done and os.name != "nt":
-        launcher_path().unlink(missing_ok=True)
+            report = [f"✓ removed {name}"]
+        lines += report
     save_installed(done)
+    try:
+        if not done & SHARED_SKILL_USERS:
+            remove_skills(HOME / ".agents" / "skills")
+        if not done and os.name != "nt":
+            launcher_path().unlink(missing_ok=True)
+    except OSError as e:
+        lines.append(f"✗ couldn't remove everything: {e}")
     return lines
 
 
@@ -667,7 +762,7 @@ def apply_reminder():
         try:
             ADAPTERS[name].apply_reminder()
             lines.append(f"✓ {name}: per-prompt hook {'added' if value == 'on' else 'removed'}")
-        except (RuntimeError, OSError) as e:
+        except (RuntimeError, OSError, ValueError) as e:
             lines.append(f"✗ {name}: {e}")
     if "codex" in done:
         lines.append("    In Codex, run /hooks and trust the agent-coach hooks again (Codex asks whenever they change).")
@@ -678,12 +773,15 @@ def apply_reminder():
 
 def refresh():
     """Rewrite the coach's own rules files after a mode change. Returns a line for each tool that failed."""
-    return [line for _, ok, report in each(load_installed()["tools"], lambda a: a.render()) if not ok for line in report]
+    return [line for _, mark, report in each(load_installed()["tools"], lambda a: a.render()) if mark == "✗" for line in report]
 
 
 def update():
     write_launcher()
-    return [line for _, _, report in each(load_installed()["tools"], lambda a: a.update()) for line in report]
+    tools = load_installed()["tools"]
+    lines = [line for _, _, report in each(tools, lambda a: a.update()) for line in report]
+    save_installed(tools)  # the checkout may have moved
+    return lines
 
 
 def doctor():
@@ -691,7 +789,7 @@ def doctor():
     done = set(installed["tools"])
     yield f"Checkout: {REPO}{version()}"
     if done and installed.get("repo") != str(REPO):
-        yield f"✗ the tools were installed from another checkout: {installed.get('repo')}"
+        yield f"✗ the tools were installed from another checkout, {installed.get('repo')}. To use this one, run its `coach install`"
     for name, adapter in ADAPTERS.items():
         state = "installed" if name in done else ("detected" if adapter.detect() else "not found")
         yield f"  {name:<12} {state:<10} {adapter.__doc__.strip()}"
@@ -735,12 +833,15 @@ def link_cli():
     if os.name == "nt":
         return f'Run the CLI as: "{sys.executable}" "{REPO / "bin" / "coach"}"'
     target = HOME / ".local" / "bin" / "coach"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.is_symlink() or not target.exists():
-        if target.is_symlink():
-            target.unlink()
-        target.symlink_to(REPO / "bin" / "coach")
+    if is_our_link(target, "bin", "coach") if target.is_symlink() else not target.exists():
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_symlink():
+                target.unlink()
+            target.symlink_to(REPO / "bin" / "coach")
+        except OSError as e:
+            return f"! couldn't link `coach` ({e}). Run it as {REPO / 'bin' / 'coach'}"
     else:
-        return f"! {target} is another program, so `coach` isn't on your PATH. Run it as {REPO / 'bin' / 'coach'}"
+        return f"! {target} is another program, so `coach` wasn't linked there. Run it as {REPO / 'bin' / 'coach'}"
     on_path = str(target.parent) in os.environ.get("PATH", "").split(os.pathsep)
     return f"`coach` linked at {target}" + ("" if on_path else " (add ~/.local/bin to your PATH)")

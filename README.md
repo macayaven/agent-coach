@@ -25,7 +25,7 @@ git clone https://github.com/macayaven/agent-coach ~/agent-coach
 
 `coach install` sets up every supported tool it finds on your machine. To pick tools yourself, name them: `coach install claude codex cursor`.
 
-The coach keeps to files of its own. It adds hooks to each tool's hook settings and, where a tool has no hooks, a rules file that belongs to it. It never writes its rules into `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`, so instruction files you maintain or link from elsewhere stay untouched. The first time it edits a settings file, it keeps the original beside it as `<name>.agent-coach.bak`. `coach uninstall` removes its hooks, rules and skills, and puts back each file it edited if you haven't changed it since. The saved mode in `~/.agent-coach` and the `coach` command stay.
+The coach keeps to files of its own. It adds hooks to each tool's hook settings and, where a tool has no hooks, a rules file that belongs to it. It never writes its rules into `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`, so instruction files you maintain or link from elsewhere stay untouched. The first time it edits a settings file, it keeps the original beside it as `<name>.agent-coach.bak`. `coach uninstall` removes its hooks, rules and skills, and puts back each file it edited if you haven't changed it since. It won't replace a skill, command or file of yours that has the same name, or edit a settings file it can't read safely: it says so and moves on to the next tool. The saved mode in `~/.agent-coach` and the `coach` command stay.
 
 | Tool | What gets installed | How coaching reaches each request |
 |---|---|---|

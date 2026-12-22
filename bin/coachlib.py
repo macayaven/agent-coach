@@ -131,12 +131,12 @@ def rules_sections() -> dict:
     return {parts[i].strip(): parts[i + 1].strip() for i in range(1, len(parts), 2)}
 
 
-def render(mode: str) -> str:
+def render(mode: str, today=None) -> str:
     """The always-on instructions: only the current mode's rules, to keep context small."""
     sections = rules_sections()
     reviewed = techniques_reviewed()
     header = f"Agent Coach is active in {mode} mode. Its skill folder is `{SKILL_DIR}`."
-    if is_stale(reviewed):
+    if is_stale(reviewed, today):
         header += (
             f" Its techniques were last reviewed over {STALE_AFTER_DAYS} days ago: tell me once "
             "this session to run `coach update`, and flag practices that may have changed."
