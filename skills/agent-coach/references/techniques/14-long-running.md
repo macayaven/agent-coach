@@ -1,5 +1,5 @@
 ---
-verified: 2026-12-21
+verified: 2026-12-28
 ---
 
 # 14. Long-running agent harnesses
@@ -8,13 +8,13 @@ verified: 2026-12-21
   - a JSON feature list where everything starts as "failing"
   - a progress file
   - an init or smoke-test script
-  - one commit per feature
+  - commits with descriptive messages as features land
   - every session starts by reading progress and the git log
   - Variants: planner/generator/evaluator agents, ExecPlans, goal modes, capped Stop-hook loops.
 - **Goal modes:**
   - Claude Code `/goal`: after every turn a separate model judges the condition from the transcript alone, so name a check that prints there and a cap ("or stop after 20 turns").
-  - Codex CLI and IDE `/goal`: the goal text is both the first prompt and the completion criteria.
-  - ChatGPT desktop app Persistent mode (GPT-6.3 Astra; turn it on in Settings > General, then ∞, `/persistent` or `/goal`): iterates within one turn and takes steering. Effort is fixed and tokens can run much higher, so use it where the agent can check its own progress, after comparing with normal effort.
+  - Codex `/goal` (desktop app, CLI, IDE): the goal text is both the first prompt and the completion criteria.
+  - ChatGPT desktop app Persistent mode (turn it on in Settings > General, pick GPT-6.3 Astra, then ∞; `/persistent` or `/goal` on supported models): iterates within one turn and takes steering. Effort is fixed and tokens can run much higher, so use it where the agent can check its own progress, after comparing with normal effort.
   - Antigravity `/goal`: a stop hook makes the agent match each deliverable to evidence before it ends. There's no iteration cap, so scope the work.
 - **Use when:** multi-hour or unattended work. Before you leave it running, have:
   1. a definition of done

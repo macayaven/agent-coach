@@ -1,11 +1,11 @@
 ---
-verified: 2026-12-21
+verified: 2026-12-28
 ---
 
 # 4. Explore → plan → implement → verify (plan mode)
 
 - **What:** read-only research and a plan you can review, before any edits. Where to find it:
-  - Claude Code: Shift+Tab or `/plan` (shell commands can still change files)
+  - Claude Code: Shift+Tab or `--permission-mode plan` (shell commands can still change files). `/plan` may instead open a plan sidebar that keeps your current mode, edits included.
   - Codex: `/plan` or Shift+Tab
   - Grok Build (formerly Cursor): Shift+Tab (plans can be saved to `.cursor/plans/`)
   - Antigravity: Planning mode or `/plan`, which produces an implementation-plan artifact
